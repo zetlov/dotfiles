@@ -75,9 +75,13 @@ return {
 			-- LaTeX
 			vim.lsp.config("texlab", {
 				root_markers = { ".latexmkrc", "texlabroot", ".git" },
+				cmd_env = vim.uv.os_uname().sysname == "Linux" and { LC_ALL = "C.UTF-8" } or nil,
 				settings = {
 					texlab = {
-						build = { onSave = true },
+						build = {
+							onSave = true,
+							args = { "-lualatex", "-interaction=nonstopmode", "-synctex=1", "%f" },
+						},
 					},
 				},
 			})

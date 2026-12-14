@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [ "$#" -ne 5 ] || [ "$1" != "-reuse-instance" ] \
+    || [ "$2" != "-forward-search" ]; then
+    echo "Expected -reuse-instance -forward-search TEX LINE PDF." >&2
+    exit 2
+fi
+if ! viewer=$(command -v SumatraPDF.exe); then
+    echo "SumatraPDF.exe is not available in WSL PATH." >&2
+    exit 1
+fi
+if [ ! -f "$5" ]; then
+    echo "PDF not found: $5" >&2
+    exit 1
+fi
+
+to_sumatra_path() {
+    local windows_path
+    local local_host_prefix='\\wsl.localhost\'
+    local wsl_share_prefix='\\wsl$\'
+
+    windows_path=$(wslpath -w "$1") || return 1
+    if [[ "$windows_path" == "$local_host_prefix"* ]]; then
+        windows_path="${wsl_share_prefix}${windows_path#"$local_host_prefix"}"
+    fi
+    printf '%s\n' "$windows_path"
+}
+
+tex_path=$(to_sumatra_path "$3")
+pdf_path=$(to_sumatra_path "$5")
+init_bin="${SUMATRA_WSL_INIT_BIN:-/init}"
+launch_status=0
+"${init_bin}" "$viewer" -reuse-instance -forward-search \
+    "$tex_path" "$4" "$pdf_path" >/dev/null 2>&1 || launch_status=$?
+
+if ! pwsh_bin=$(command -v pwsh.exe); then
+    if [ "$launch_status" -ne 0 ]; then
+        echo "SumatraPDF exited with status $launch_status and PowerShell is unavailable." >&2
+        exit 1
+    fi
+    exit 0
+fi
+wrapper_dir=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
+focus_script="${wrapper_dir}/Focus-SumatraPreview.ps1"
+focus_script_windows=$(wslpath -w "$focus_script")
+if ! "${init_bin}" "$pwsh_bin" -NoProfile -ExecutionPolicy Bypass \
+    -File "$focus_script_windows" "$pdf_path"; then
+    echo "SumatraPDF preview could not be focused (launch status $launch_status)." >&2
+    exit 1
+fi

@@ -56,6 +56,21 @@ install_win32yank() {
     return "${status}"
 }
 
+find_sumatra_executable() {
+    local local_app_data_wsl="$1"
+    local candidate
+
+    for candidate in \
+        "${local_app_data_wsl}/SumatraPDF/SumatraPDF.exe" \
+        "${local_app_data_wsl}/Programs/SumatraPDF/SumatraPDF.exe"; do
+        if [ -f "${candidate}" ]; then
+            printf '%s\n' "${candidate}"
+            return
+        fi
+    done
+    return 1
+}
+
 install_sumatra_pdf() {
     local home_dir="$1"
     local pwsh_bin="$2"
@@ -71,12 +86,6 @@ install_sumatra_pdf() {
         echo "SumatraPDF integration requires PowerShell 7 and wslpath." >&2
         return 1
     fi
-
-    echo "Installing SumatraPDF via winget..."
-    if ! "${pwsh_bin}" -NoProfile -Command \
-        "winget install --id SumatraPDF.SumatraPDF -e --silent --accept-source-agreements --accept-package-agreements"; then
-        echo "winget install failed; checking for an existing installation." >&2
-    fi
     if ! windows_local_app_data=$("${pwsh_bin}" -NoProfile \
         -Command 'Write-Output $Env:LOCALAPPDATA'); then
         echo "Unable to resolve Windows LOCALAPPDATA." >&2
@@ -87,14 +96,20 @@ install_sumatra_pdf() {
         echo "Unable to convert Windows LOCALAPPDATA to a WSL path." >&2
         return 1
     fi
-    sumatra_executable="${local_app_data_wsl}/Programs/SumatraPDF/SumatraPDF.exe"
-
-    if [ ! -f "${sumatra_executable}" ]; then
-        echo "warning: SumatraPDF.exe not found at ${sumatra_executable}" >&2
-        return
+    if ! sumatra_executable=$(find_sumatra_executable "${local_app_data_wsl}"); then
+        echo "Installing SumatraPDF via winget..."
+        if ! "${pwsh_bin}" -NoProfile -Command \
+            "winget install --id SumatraPDF.SumatraPDF -e --silent --accept-source-agreements --accept-package-agreements"; then
+            echo "winget install failed." >&2
+            return 1
+        fi
+        if ! sumatra_executable=$(find_sumatra_executable "${local_app_data_wsl}"); then
+            echo "SumatraPDF.exe was not found after installation." >&2
+            return 1
+        fi
     fi
     if ! mkdir -p "${home_dir}/bin" \
-        || ! ln -sf "${sumatra_executable}" "${home_dir}/bin/SumatraPDF.exe"; then
+        || ! ln -sfn "${sumatra_executable}" "${home_dir}/bin/SumatraPDF.exe"; then
         echo "Unable to link SumatraPDF.exe into the WSL user bin directory." >&2
         return 1
     fi

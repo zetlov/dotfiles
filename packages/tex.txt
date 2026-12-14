@@ -1,5 +1,6 @@
 # === TeX Live full install ===
 texlive-meta
+texlive-langjapanese
 
 # === 追加ツール ===
 biber

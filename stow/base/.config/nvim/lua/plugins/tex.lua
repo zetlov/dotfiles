@@ -7,7 +7,7 @@ return {
 			local is_wsl = vim.fn.has("wsl") == 1 or vim.env.WSL_DISTRO_NAME ~= nil
 			if is_wsl then
 				vim.g.vimtex_view_method = "general"
-				vim.g.vimtex_view_general_viewer = "SumatraPDF.exe"
+				vim.g.vimtex_view_general_viewer = "sumatrapdf-wsl"
 				vim.g.vimtex_view_general_options =
 					[[-reuse-instance -forward-search @tex @line @pdf]]
 			else
