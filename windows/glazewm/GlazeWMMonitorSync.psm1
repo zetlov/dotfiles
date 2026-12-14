@@ -1014,11 +1014,15 @@ function Start-GlazeZebarPrimaryPreset {
       } |
       Select-Object -First 1
     $listener = Get-ZebarListener
+    $zebarProcesses = @(Get-Process -Name "zebar" -ErrorAction SilentlyContinue)
+    $listenerOwnerHealthy = (
+      $null -ne $listener -and
+      [int]$listener.OwningProcess -in @($zebarProcesses.Id)
+    )
     $reservedTop = Get-PrimaryReservedTop
     if (
       $null -ne $bar -and
-      $null -ne $listener -and
-      [int]$listener.OwningProcess -eq [int]$bar.Id -and
+      $listenerOwnerHealthy -and
       $reservedTop -ne $ExpectedReservedTop -and
       -not $reservationRefreshAttempted -and
       (Test-ZebarWindowAlignedWithPrimary `
@@ -1035,8 +1039,7 @@ function Start-GlazeZebarPrimaryPreset {
   } while (
     (
       $null -eq $bar -or
-      $null -eq $listener -or
-      [int]$listener.OwningProcess -ne [int]$bar.Id -or
+      -not $listenerOwnerHealthy -or
       $reservedTop -ne $ExpectedReservedTop
     ) -and
     (Get-Date) -lt $deadline
@@ -1044,8 +1047,8 @@ function Start-GlazeZebarPrimaryPreset {
   if ($null -eq $bar) {
     throw "The managed Zebar bar did not become visible."
   }
-  if ($null -eq $listener -or [int]$listener.OwningProcess -ne [int]$bar.Id) {
-    throw "The visible Zebar bar does not own port 6124."
+  if (-not $listenerOwnerHealthy) {
+    throw "A live Zebar process does not own port 6124."
   }
   if ($reservedTop -ne $ExpectedReservedTop) {
     throw "Zebar ReservedTop is $reservedTop; expected $ExpectedReservedTop."
@@ -1054,7 +1057,7 @@ function Start-GlazeZebarPrimaryPreset {
     ProcessId = $bar.Id
     ListenerOwningProcess = [int]$listener.OwningProcess
     ListenerOwnerExists = $true
-    ListenerOwnedByBar = $true
+    ListenerOwnedByBar = [int]$listener.OwningProcess -eq [int]$bar.Id
     ReservedTop = $reservedTop
   }
 }
@@ -1087,11 +1090,8 @@ function Ensure-GlazeZebar {
     Select-Object -First 1
   if ($null -ne $existingBar) {
     $reservedTop = Get-PrimaryReservedTop
-    if (
-      $null -eq $listener -or
-      [int]$listener.OwningProcess -ne [int]$existingBar.Id
-    ) {
-      throw "The visible Zebar bar does not own port 6124."
+    if ($null -eq $listener) {
+      throw "The visible Zebar bar has no port 6124 asset server."
     }
     $windowAligned = Test-ZebarWindowAlignedWithPrimary `
       -Bar $existingBar `
@@ -1104,7 +1104,7 @@ function Ensure-GlazeZebar {
         ProcessId = $existingBar.Id
         ListenerOwningProcess = [int]$listener.OwningProcess
         ListenerOwnerExists = $true
-        ListenerOwnedByBar = $true
+        ListenerOwnedByBar = [int]$listener.OwningProcess -eq [int]$existingBar.Id
         ReservedTop = $reservedTop
       }
     }
@@ -1119,7 +1119,7 @@ function Ensure-GlazeZebar {
           ProcessId = $existingBar.Id
           ListenerOwningProcess = [int]$listener.OwningProcess
           ListenerOwnerExists = $true
-          ListenerOwnedByBar = $true
+          ListenerOwnedByBar = [int]$listener.OwningProcess -eq [int]$existingBar.Id
           ReservedTop = $reservedTop
           ReservationRefreshed = $true
         }

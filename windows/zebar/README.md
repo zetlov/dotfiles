@@ -57,6 +57,16 @@ sync keeps an existing reserved bar running and refuses a new start with an
 explicit sign-out or reboot requirement. If the bar remains healthy but Windows
 loses its work-area reservation, monitor sync refreshes `ABM_QUERYPOS` and
 `ABM_SETPOS` against the existing widget window instead of restarting Zebar.
+The installer writes `zpack.json` as UTF-8 without a BOM; Zebar may fail to
+discover a pack whose JSON starts with a BOM. A visible widget and its asset
+server can belong to separate Zebar processes, so runtime validation checks
+that the listener owner is a live Zebar process and the primary work area
+reserves 42 px.
+The desktop installer removes only the official starter bar entry from
+`settings.json` startup configurations, preserving other widgets and backing
+up the previous settings file. A bar window can still show a `404 Not Found`
+WebView when an older Zebar process serves stale assets; a healthy bar requires
+the actual `Zetshell Bar` content, not only a window title or reserved work area.
 
 For Surface, pass `-DeviceProfile surface` and the validated internal-panel
 GDI name (for example, `-InternalMonitorName '\\.\DISPLAY1'`). The installer

@@ -242,6 +242,36 @@ Describe "Zetshell Zebar configuration" {
     $installer | Assert-Match 'Unexpected Zebar version'
   }
 
+  It "writes the widget pack without a UTF-8 BOM" {
+    $installer = Get-Content -LiteralPath $installerPath -Raw
+
+    $installer | Assert-Match 'UTF8Encoding\]\:\:new\(\$false\)'
+    $installer | Assert-Match 'WriteAllText'
+    $installer | Assert-Match '0xEF'
+  }
+
+  It "removes only the conflicting starter startup widget and keeps a backup" {
+    (Get-Content $installerPath -Raw) |
+      Assert-Match 'Remove-ZebarStarterStartupConfig -SettingsPath \$settingsPath'
+    . (Join-Path $root "ZebarSettings.ps1")
+    $settingsPath = Join-Path $TestDrive "settings.json"
+    $original = @'
+{"startupConfigs":[{"pack":"glzr-io.starter","widget":"with-glazewm","preset":"default"},{"pack":"personal","widget":"clock","preset":"main"}],"otherSetting":true}
+'@
+    [IO.File]::WriteAllText($settingsPath, $original)
+
+    $result = Remove-ZebarStarterStartupConfig -SettingsPath $settingsPath
+
+    $result.Changed | Assert-Equal $true
+    (Get-Content $settingsPath -Raw | ConvertFrom-Json).startupConfigs.pack |
+      Assert-Equal "personal"
+    (Get-Content $result.BackupPath -Raw) | Assert-Equal $original
+    $bytes = [IO.File]::ReadAllBytes($settingsPath)
+    $bytes[0] | Assert-Equal 123
+    (Remove-ZebarStarterStartupConfig -SettingsPath $settingsPath).Changed |
+      Assert-Equal $false
+  }
+
   It "restores a running managed widget after deployment failure" {
     $installer = Get-Content -LiteralPath $installerPath -Raw
 

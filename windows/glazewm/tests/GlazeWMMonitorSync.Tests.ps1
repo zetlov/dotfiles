@@ -946,4 +946,35 @@ if ($Arguments -join " " -eq "command wm-reload-config") {
     $module | Should -Match '\.success'
     $module | Should -Not -Match 'command `\s*\r?\n\s*--id \$move\.WorkspaceId'
   }
+
+  It "accepts a visible bar backed by a separate healthy Zebar asset process" {
+    $zebarPath = Join-Path $TestDrive "zebar.exe"
+    Set-Content -LiteralPath $zebarPath -Value "test"
+    InModuleScope GlazeWMMonitorSync -Parameters @{ ZebarPath = $zebarPath } {
+      $bar = [pscustomobject]@{
+        Id = 51412
+        Responding = $true
+        MainWindowTitle = "Zebar - zetshell / bar"
+        MainWindowHandle = [IntPtr]42
+      }
+      $server = [pscustomobject]@{
+        Id = 20600
+        Responding = $true
+        MainWindowTitle = "com.glzr.zebar-siw"
+      }
+      Mock Get-Process {
+        param($Name, $Id, $ErrorAction)
+        if ($Id) { $server } else { @($server, $bar) }
+      }
+      Mock Get-ZebarListener { [pscustomobject]@{ OwningProcess = 20600 } }
+      Mock Get-PrimaryReservedTop { 42 }
+      Mock Test-ZebarWindowAlignedWithPrimary { $true }
+
+      $result = Ensure-GlazeZebar -ZebarPath $ZebarPath
+
+      $result.ProcessId | Should -Be 51412
+      $result.ListenerOwningProcess | Should -Be 20600
+      $result.ListenerOwnedByBar | Should -BeFalse
+    }
+  }
 }

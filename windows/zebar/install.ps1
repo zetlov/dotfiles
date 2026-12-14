@@ -112,6 +112,9 @@ $effectivePack = [ordered]@{
   widgets = @($selectedWidget)
 }
 $effectivePackJson = $effectivePack | ConvertTo-Json -Depth 20
+$settingsHelper = Join-Path $PSScriptRoot "ZebarSettings.ps1"
+. $settingsHelper
+$settingsPath = Join-Path $env:USERPROFILE ".glzr\zebar\settings.json"
 
 function Test-ZebarPackMatches {
   param(
@@ -130,6 +133,15 @@ function Test-ZebarPackMatches {
     if (-not (Test-Path -LiteralPath $requiredPath)) {
       return $false
     }
+  }
+  $packBytes = [IO.File]::ReadAllBytes((Join-Path $DestinationRoot "zpack.json"))
+  if (
+    $packBytes.Length -ge 3 -and
+    $packBytes[0] -eq 0xEF -and
+    $packBytes[1] -eq 0xBB -and
+    $packBytes[2] -eq 0xBF
+  ) {
+    return $false
   }
   try {
     $destinationPack = Get-Content `
@@ -179,6 +191,9 @@ if (Test-ZebarPackMatches `
   -DestinationRoot $DestinationRoot `
   -ExpectedPackJson $effectivePackJson
 ) {
+  if ($DeviceProfile -eq "desktop") {
+    Remove-ZebarStarterStartupConfig -SettingsPath $settingsPath | Out-Null
+  }
   return [pscustomobject]@{
     Pack = "zetshell"
     Destination = $DestinationRoot
@@ -233,10 +248,11 @@ try {
   Get-Process -Name "zebar" -ErrorAction SilentlyContinue |
     Stop-Process -Force -ErrorAction SilentlyContinue
   New-Item -ItemType Directory -Path $stagingRoot | Out-Null
-  Set-Content `
-    -LiteralPath (Join-Path $stagingRoot "zpack.json") `
-    -Value $effectivePackJson `
-    -Encoding UTF8
+  [IO.File]::WriteAllText(
+    (Join-Path $stagingRoot "zpack.json"),
+    $effectivePackJson,
+    [Text.UTF8Encoding]::new($false)
+  )
   Copy-Item -LiteralPath $sourceDist -Destination $stagingRoot -Recurse
   if ($hadExisting) {
     Move-Item -LiteralPath $DestinationRoot -Destination $backupRoot
@@ -266,6 +282,10 @@ try {
       Remove-Item -LiteralPath $temporaryPath -Recurse -Force
     }
   }
+}
+
+if ($DeviceProfile -eq "desktop") {
+  Remove-ZebarStarterStartupConfig -SettingsPath $settingsPath | Out-Null
 }
 
 [pscustomobject]@{
