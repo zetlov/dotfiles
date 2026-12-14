@@ -19,6 +19,28 @@ Describe "GlazeWM safe monitor expansion" {
       Should -BeFalse
   }
 
+  It "bounds GlazeWM CLI calls and terminates a stalled client" {
+    InModuleScope GlazeWMSafeRestart {
+      $powershellPath = (Get-Process -Id $PID).Path
+      {
+        Invoke-GlazeCliProcess `
+          -GlazeWMPath $powershellPath `
+          -Arguments @("-NoProfile", "-Command", "Start-Sleep -Seconds 5") `
+          -TimeoutMilliseconds 100
+      } | Should -Throw "*timed out*"
+    }
+  }
+
+  It "fails closed when the GlazeWM status query times out" {
+    InModuleScope GlazeWMSafeRestart {
+      Mock Invoke-GlazeCliProcess { throw "GlazeWM CLI timed out." }
+
+      {
+        Test-GlazeManagerActive -GlazeWMPath "C:\GlazeWM\glazewm.exe"
+      } | Should -Throw "*timed out*"
+    }
+  }
+
   It "captures windows by handle with their workspace, state, and focus" {
     $monitors = @(
       [pscustomobject]@{
@@ -395,7 +417,7 @@ Describe "GlazeWM safe monitor expansion" {
           ),
           "command --id new-b set-minimized",
           "command focus --workspace 2",
-          "command --id new-a focus"
+          "command focus --container-id new-a"
         )
       } finally {
         Remove-Variable GlazeSafeRestartCommands -Scope Global `

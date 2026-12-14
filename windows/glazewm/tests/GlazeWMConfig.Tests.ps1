@@ -21,7 +21,7 @@ Describe "GlazeWM managed configuration" {
         "    keep_alive: false\r?$"
       )
     }
-    $config | Should -Not -Match "(?m)^  - name: '(left|vert)'"
+    $config | Should -Not -Match "(?m)^  - name: '(left|right-top|right-bottom)'"
     $config | Should -Not -Match "Switch-MonitorProfile"
     $config | Should -Not -Match "Start-GlazeWorkspaceApps"
     $config | Should -Match "Watch-GlazeSurfaceDisplay\.ps1"
@@ -104,16 +104,20 @@ Describe "GlazeWM managed configuration" {
     )
   }
 
-  It "keeps managed workspaces alive without topology-specific startup bindings" {
+  It "binds managed workspaces for monitor reattachment" {
     $config = Get-Content -LiteralPath $configPath -Raw
 
-    foreach ($workspace in @((1..12) + @("left", "vert"))) {
+    foreach ($workspace in @((1..12) + @("left", "right-top", "right-bottom"))) {
+      $monitorIndex = if ($workspace -eq "left") { 0 } elseif (
+        $workspace -eq "right-top"
+      ) { 2 } elseif ($workspace -eq "right-bottom") { 3 } else { 1 }
       $config | Should -Match (
         "(?ms)^  - name: '$workspace'\r?\n" +
+        "    bind_to_monitor: $monitorIndex\r?\n" +
         "    keep_alive: true\r?$"
       )
     }
-    $config | Should -Not -Match "(?m)^\s+bind_to_monitor:"
+    $config | Should -Not -Match "(?m)^  - name: 'vert'"
   }
 
   It "uses the existing Kanata Ctrl Alt chords for core navigation" {

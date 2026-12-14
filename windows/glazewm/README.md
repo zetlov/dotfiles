@@ -22,9 +22,15 @@ For the managed Surface profile:
 This explicit profile keeps workspaces 1 through 5 alive on the built-in
 panel. Workspaces 6 through 12 remain dynamic; one attached external display
 activates workspace 6, while workspaces 7 through 12 are never moved by the
-topology synchronizer. `left`, `vert`, workstation startup applications, and
+topology synchronizer. `left`, `right-top`, `right-bottom`, workstation startup applications, and
 monitor-profile controls are omitted. More than one external display fails
 closed.
+
+On the desktop profile, workspace synchronization also accepts four or more
+active displays. It binds numeric workspaces to the actual Windows primary
+display and the three named workspaces to the left, upper-right, and lower-right
+displays. The separate
+saved monitor profiles remain specific to the original three-display setup.
 
 If Zebar is already running with the desktop pack, perform the first switch
 with `--allow-zebar-runtime-stop`. Reapplying an unchanged Surface pack does
@@ -81,7 +87,7 @@ before replacement. GlazeWM may show a UAC prompt when it starts.
 
 The managed configuration keeps the Komorebi-era 8 px inner gaps, 10 px outer
 gaps, Catppuccin borders, opaque windows, keyboard focus, twelve primary
-workspaces, and auxiliary `left` and `vert` workspaces. Registered games are
+workspaces, and auxiliary `left`, `right-top`, and `right-bottom` workspaces. Registered games are
 moved to workspace 11 and made non-centered floating windows.
 
 ## Automatic layout
@@ -107,19 +113,25 @@ its `primary-monitor` preset. It is a Windows adaptation of the Arch Zetshell ba
 a centered clock with seconds. See `windows/zebar/README.md` for build and
 provider details.
 
-GlazeWM does not use static monitor indexes. At startup and after every managed
+GlazeWM uses static monitor indexes in its base config: workspaces 1 through 12
+bind to index 1, `left` to 0, `right-top` to 2, and `right-bottom` to 3. When a monitor is reconnected,
+GlazeWM reads those file bindings to move an existing workspace onto the new
+monitor. Without them, all 15 keep-alive workspaces can already be active and
+GlazeWM leaves the new monitor empty. At startup and after every managed
 display-profile change, the synchronization helper waits until GlazeWM sees the
-same display bounds as Windows, then routes workspaces 1 through 12 to the
-Windows primary display, `left` to the leftmost display, and `vert` to the
-rightmost display. All managed workspaces remain active when empty, so a
+same display bounds as Windows. It reads the current topology through Win32
+monitor enumeration because Windows Forms caches screens in a process that
+also applies a display change. It then routes workspaces 1 through 12 to the
+Windows primary display, `left` to the left display, `right-top` to the upper
+right display, and `right-bottom` to the lower right display. All managed
+workspaces remain active when empty, so a
 numeric workspace cannot be destroyed and recreated on whichever monitor was
 focused later. The synchronization pass activates every managed workspace
 before assigning live monitor bindings and routing it, including workspaces
-that were inactive before a config reload. The base config intentionally omits
-topology-specific bindings so every keep-alive workspace can be created when a
-reduced display profile is active. With fewer displays, auxiliary workspaces
-collapse onto the available edge or the sole primary display. Zebar is ensured
-before workspace reconciliation so a routing error cannot suppress the bar.
+that were inactive before a config reload. If a bound monitor is absent,
+GlazeWM activates its workspace on an available monitor; the synchronizer then
+sets live bindings for the reduced topology. Workspace reconciliation runs
+before Zebar repair so a bar failure does not leave workspaces unsynchronized.
 An existing Zebar process is kept
 alive across profile changes to avoid Zebar 3.3.1's orphaned-port bug. The
 helper verifies the visible managed bar, live listener ownership, and the 42 px
@@ -187,23 +199,24 @@ numeric workspaces 1 through 12 stay on the primary monitor.
 
 The synchronization helper first activates all keep-alive workspaces, then
 assigns live bindings for the current topology. Numeric workspaces bind to the
-current primary display; `left` and `vert` bind to their active outer displays
-or collapse onto primary in a reduced profile. This avoids referring to a
+current primary display; the three named workspaces bind to their matching
+displays or collapse onto primary when those displays are absent. This avoids referring to a
 missing monitor while GlazeWM is still creating startup workspaces and prevents
 an empty reconnected monitor from rejecting `move-workspace` with
 `No displayed workspace`.
 
-The managed profile switch changes live bindings before DisplayConfig disables
-a monitor. A named mutex serializes profile switches, and an unreachable
-GlazeWM IPC endpoint aborts before Windows display state changes. Expanding from
-`right-only` takes a separate fail-closed path: it snapshots workspace and
-window state by HWND, verifies every window is shell-uncloaked, exits GlazeWM
-gracefully, applies the display profile, restarts the manager, and restores the
-snapshot after directly synchronizing the new monitor topology. The restarted
-manager defers its normal startup-app placement once by consuming a one-time
-token. This avoids exposing GlazeWM 3.10.1 to an empty newly enabled monitor or
-letting startup placement overwrite the snapshot. Any uncloak verification
-failure leaves the manager running and prevents DisplayConfig changes.
+The managed profile switch updates live bindings before DisplayConfig disables
+a monitor. This updates GlazeWM's active workspace configs; it does not move
+workspaces until the monitor change or a synchronization pass. Named mutexes
+serialize profile switches and workspace synchronization, and an unreachable
+GlazeWM IPC endpoint aborts before Windows display state changes. Expanding
+from `right-only` uses a separate fail-closed path because GlazeWM 3.10.1 does
+not reliably discover the newly enabled displays from static bindings alone.
+It snapshots workspace and window state by HWND, verifies every window is
+shell-uncloaked, exits GlazeWM gracefully, applies the display profile,
+restarts the manager, and restores the snapshot after synchronizing the new
+topology. Any uncloak verification failure leaves the manager running and
+prevents DisplayConfig changes.
 
 ## Safe recovery
 

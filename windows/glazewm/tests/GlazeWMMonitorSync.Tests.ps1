@@ -46,6 +46,19 @@ Describe "GlazeWM monitor profile synchronization" {
     )
   }
 
+  It "reads active Windows monitors without the Windows Forms screen cache" {
+    InModuleScope GlazeWMMonitorSync {
+      $screens = @(Get-WindowsScreenBounds)
+      $primary = Get-WindowsPrimaryBounds
+
+      $screens.Count | Should -BeGreaterThan 0
+      @($screens | Where-Object DeviceName -eq $primary.DeviceName).Count |
+        Should -Be 1
+      $primary.Width | Should -BeGreaterThan 0
+      $primary.Height | Should -BeGreaterThan 0
+    }
+  }
+
   It "serializes competing startup and profile synchronization passes" {
     $source = Get-Content `
       -LiteralPath (Join-Path $PSScriptRoot "..\GlazeWMMonitorSync.psm1") `
@@ -64,7 +77,7 @@ Describe "GlazeWM monitor profile synchronization" {
         (New-TestWorkspace "2")
       )
       New-TestMonitor "right" 3840 430 1920 1080 @(
-        (New-TestWorkspace "11"), (New-TestWorkspace "vert")
+        (New-TestWorkspace "11"), (New-TestWorkspace "right-top")
       )
     )
     $primary = [pscustomobject]@{
@@ -87,7 +100,7 @@ Describe "GlazeWM monitor profile synchronization" {
       New-TestMonitor "left" -1920 495 1920 1080 @(
         (New-TestWorkspace "1"),
         (New-TestWorkspace "left"),
-        (New-TestWorkspace "vert")
+        (New-TestWorkspace "right-top")
       )
       New-TestMonitor "center" 0 0 3840 2160 @(
         (New-TestWorkspace "2")
@@ -105,7 +118,7 @@ Describe "GlazeWM monitor profile synchronization" {
       -PrimaryBounds $primary)
 
     @($plan | ForEach-Object { "$($_.WorkspaceName):$($_.Direction)" }) |
-      Should -Be @("1:right", "vert:right")
+      Should -Be @("1:right", "right-top:right")
   }
 
   It "does not move workspaces when only the primary display is active" {
@@ -114,7 +127,7 @@ Describe "GlazeWM monitor profile synchronization" {
         (New-TestWorkspace "1"),
         (New-TestWorkspace "11"),
         (New-TestWorkspace "left"),
-        (New-TestWorkspace "vert")
+        (New-TestWorkspace "right-top")
       )
     )
     $primary = [pscustomobject]@{
@@ -133,7 +146,7 @@ Describe "GlazeWM monitor profile synchronization" {
     $monitors = @(
       New-TestMonitor "left" -1920 495 1920 1080 @((New-TestWorkspace "left"))
       New-TestMonitor "center" 0 0 3840 2160 @((New-TestWorkspace "1"))
-      New-TestMonitor "right" 3840 430 1920 1080 @((New-TestWorkspace "vert"))
+      New-TestMonitor "right" 3840 430 1920 1080 @((New-TestWorkspace "right-top"))
     )
 
     $plan = @(Get-GlazeWorkspaceBindingPlan `
@@ -144,22 +157,67 @@ Describe "GlazeWM monitor profile synchronization" {
       Should -Be @(
         "1:1", "2:1", "3:1", "4:1", "5:1", "6:1",
         "7:1", "8:1", "9:1", "10:1", "11:1", "12:1",
-        "left:0", "vert:1"
+        "left:0", "right-top:1", "right-bottom:1"
       )
+  }
+
+  It "binds current four-display topology by the actual Windows primary and right screen heights" {
+    $monitors = @(
+      New-TestMonitor "bottom" 3840 1073 1920 1080 @()
+      New-TestMonitor "primary" 0 0 3840 2160 @((New-TestWorkspace "1"))
+      New-TestMonitor "left" -1920 516 1920 1080 @()
+      New-TestMonitor "top" 3840 -7 1920 1080 @()
+    )
+
+    InModuleScope GlazeWMMonitorSync -Parameters @{ TestMonitors = $monitors } {
+      Mock Get-WindowsPrimaryBounds {
+        [pscustomobject]@{ X = 0; Y = 0; Width = 3840; Height = 2160 }
+      }
+      Mock Invoke-GlazeCliCommand { [pscustomobject]@{ success = $true } }
+
+      $plan = @(Set-GlazeWorkspaceBindingsForCurrentTopology `
+        -GlazeWMPath "glazewm.exe" -Monitors $TestMonitors)
+
+      $plan.Count | Should -Be 15
+      @($plan | Where-Object { $_.WorkspaceName -match '^\d+$' } |
+        Select-Object -ExpandProperty MonitorIndex -Unique) | Should -Be @(1)
+      @($plan | Where-Object WorkspaceName -eq "left").MonitorIndex |
+        Should -Be 0
+      @($plan | Where-Object WorkspaceName -eq "right-top").MonitorIndex |
+        Should -Be 2
+      @($plan | Where-Object WorkspaceName -eq "right-bottom").MonitorIndex |
+        Should -Be 3
+    }
+  }
+
+  It "assigns one named workspace to each secondary display in a stacked four-display layout" {
+    $monitors = @(
+      New-TestMonitor "bottom" 3840 1073 1920 1080 @((New-TestWorkspace "right-top"))
+      New-TestMonitor "primary" 0 0 3840 2160 @((New-TestWorkspace "right-bottom"))
+      New-TestMonitor "left" -1920 516 1920 1080 @((New-TestWorkspace "left"))
+      New-TestMonitor "top" 3840 -7 1920 1080 @()
+    )
+    $primary = [pscustomobject]@{ X = 0; Y = 0; Width = 3840; Height = 2160 }
+
+    $plan = @(Get-GlazeWorkspaceMonitorMovePlan `
+      -Monitors $monitors -PrimaryBounds $primary)
+
+    @($plan | ForEach-Object { "$($_.WorkspaceName):$($_.Direction)" }) |
+      Should -Be @("right-bottom:right", "right-bottom:down", "right-top:up")
   }
 
   It "evacuates every workspace to the current right display before right-only" {
     $monitors = @(
       New-TestMonitor "left" -1920 495 1920 1080 @((New-TestWorkspace "left"))
       New-TestMonitor "center" 0 0 3840 2160 @((New-TestWorkspace "1"))
-      New-TestMonitor "right" 3840 430 1920 1080 @((New-TestWorkspace "vert"))
+      New-TestMonitor "right" 3840 430 1920 1080 @((New-TestWorkspace "right-top"))
     )
 
     $plan = @(Get-GlazeWorkspaceBindingPlan `
       -ProfileName "right-only" `
       -Monitors $monitors)
 
-    $plan.Count | Should -Be 14
+    $plan.Count | Should -Be 15
     @($plan.MonitorIndex | Select-Object -Unique) | Should -Be @(2)
   }
 
@@ -180,7 +238,7 @@ Describe "GlazeWM monitor profile synchronization" {
     $monitors = @(
       New-TestMonitor "right" 0 0 1920 1080 @(
         (New-TestWorkspace "1"), (New-TestWorkspace "left"),
-        (New-TestWorkspace "vert")
+        (New-TestWorkspace "right-top")
       )
     )
 
@@ -195,7 +253,7 @@ Describe "GlazeWM monitor profile synchronization" {
     $monitors = @(
       New-TestMonitor "left" -1920 495 1920 1080 @((New-TestWorkspace "left"))
       New-TestMonitor "center" 0 0 3840 2160 @((New-TestWorkspace "1"))
-      New-TestMonitor "right" 3840 430 1920 1080 @((New-TestWorkspace "vert"))
+      New-TestMonitor "right" 3840 430 1920 1080 @((New-TestWorkspace "right-top"))
     )
 
     InModuleScope GlazeWMMonitorSync -Parameters @{ Monitors = $monitors } {
@@ -207,11 +265,11 @@ Describe "GlazeWM monitor profile synchronization" {
         -ProfileName "left-center" `
         -Monitors $Monitors
 
-      Should -Invoke Invoke-GlazeCliCommand -Times 14 -Exactly
+      Should -Invoke Invoke-GlazeCliCommand -Times 15 -Exactly
       Should -Invoke Invoke-GlazeCliCommand -Times 1 -Exactly `
         -ParameterFilter {
           $Arguments -join " " -eq (
-            "command update-workspace-config --workspace vert " +
+            "command update-workspace-config --workspace right-top " +
             "--bind-to-monitor 1"
           )
         }
@@ -260,10 +318,11 @@ Describe "GlazeWM monitor profile synchronization" {
           -Monitors @($InitialMonitor))
 
         @($global:GlazeTestActivatedWorkspaces) | Should -Be @(
-          "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "vert"
+          "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
+          "right-top", "right-bottom"
         )
         @(Get-GlazeWorkspacesInContainer -Container $result[0]).Count |
-          Should -Be 14
+          Should -Be 15
       } finally {
         Remove-Variable `
           GlazeTestActivatedWorkspaces `
@@ -279,7 +338,11 @@ Describe "GlazeWM monitor profile synchronization" {
     )
     $completeMonitor = New-TestMonitor "primary" 0 0 3840 2160 @(
       (1..12 | ForEach-Object { New-TestWorkspace ([string]$_) }) +
-        @((New-TestWorkspace "left"), (New-TestWorkspace "vert"))
+        @(
+          (New-TestWorkspace "left"),
+          (New-TestWorkspace "right-top"),
+          (New-TestWorkspace "right-bottom")
+        )
     )
 
     InModuleScope GlazeWMMonitorSync -Parameters @{
@@ -314,6 +377,39 @@ Describe "GlazeWM monitor profile synchronization" {
           GlazeTestSyncOrder `
           -Scope Global `
           -ErrorAction SilentlyContinue
+      }
+    }
+  }
+
+  It "restores the workspace focused before activating missing workspaces" {
+    $monitor = New-TestMonitor "primary" 0 0 3840 2160 @(
+      (New-TestWorkspace "2")
+    )
+    InModuleScope GlazeWMMonitorSync -Parameters @{ Monitor = $monitor } {
+      $global:GlazeTestFocused = "2"
+      Mock Get-WindowsPrimaryBounds {
+        [pscustomobject]@{ X = 0; Y = 0; Width = 3840; Height = 2160 }
+      }
+      Mock Wait-GlazeMonitorTopology { @($Monitor) }
+      Mock Ensure-GlazeManagedWorkspaces {
+        $global:GlazeTestFocused = "right-top"
+        @($Monitor)
+      }
+      Mock Set-GlazeWorkspaceBindingsForCurrentTopology {}
+      Mock Get-GlazeMonitors { @($Monitor) }
+      Mock Get-GlazeFocusedWorkspaceName { $global:GlazeTestFocused }
+      Mock Get-GlazeWorkspaceMonitorMovePlan { @() }
+      Mock Invoke-GlazeCliCommand {
+        if ($Arguments[0] -eq "command" -and $Arguments[1] -eq "focus") {
+          $global:GlazeTestFocused = $Arguments[3]
+        }
+      }
+
+      try {
+        Invoke-GlazeWorkspaceMonitorSyncCore -GlazeWMPath "C:\GlazeWM\glazewm.exe"
+        $global:GlazeTestFocused | Should -Be "2"
+      } finally {
+        Remove-Variable GlazeTestFocused -Scope Global -ErrorAction SilentlyContinue
       }
     }
   }
@@ -845,7 +941,7 @@ if ($Arguments -join " " -eq "command wm-reload-config") {
     $module | Should -Match 'focus.+--workspace'
     $module | Should -Match 'FocusedWorkspaceName'
     $module | Should -Match 'Ensure-GlazeManagedWorkspaces'
-    $module | Should -Match '1\.\.12.+left.+vert'
+    $module | Should -Match '(?s)1\.\.12.+left.+right-top.+right-bottom'
     $module | Should -Match 'AuxiliaryFirst'
     $module | Should -Match '\.success'
     $module | Should -Not -Match 'command `\s*\r?\n\s*--id \$move\.WorkspaceId'

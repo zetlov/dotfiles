@@ -37,11 +37,14 @@ $glazeManagerPath = Join-Path $env:ProgramFiles "glzr.io\GlazeWM\glazewm.exe"
 $glazeConfigPath = Join-Path $env:USERPROFILE ".glzr\glazewm\config.yaml"
 
 function Test-ManagedGlazeActive {
-  if (-not (Test-Path -LiteralPath $glazeCliPath -PathType Leaf)) {
+  if (
+    -not (Test-Path -LiteralPath $glazeCliPath -PathType Leaf) -or
+    -not (Test-Path -LiteralPath $glazeSafeRestartModulePath -PathType Leaf)
+  ) {
     return $false
   }
-  & $glazeCliPath query app-metadata 2>$null | Out-Null
-  return $LASTEXITCODE -eq 0
+  Import-Module $glazeSafeRestartModulePath -Force -ErrorAction Stop
+  return Test-GlazeManagerActive -GlazeWMPath $glazeCliPath
 }
 
 function Get-ActiveWindowsMonitorCount {
@@ -69,6 +72,49 @@ function Set-ManagedGlazeWorkspaceBindings {
     Out-Null
 }
 
+function Get-ManagedGlazeFocusedWorkspaceName {
+  if (-not (Test-ManagedGlazeActive)) {
+    return ""
+  }
+  $result = Invoke-GlazeCliProcess `
+    -GlazeWMPath $glazeCliPath `
+    -Arguments @("query", "workspaces")
+  $raw = $result.StandardOutput.Trim()
+  if ($result.ExitCode -ne 0) {
+    throw "GlazeWM workspace query failed: $($result.StandardError.Trim())"
+  }
+  $response = $raw | ConvertFrom-Json -ErrorAction Stop
+  if (-not [bool]$response.success -or $null -eq $response.data) {
+    throw "GlazeWM rejected the workspace query."
+  }
+  $focused = @($response.data.workspaces | Where-Object hasFocus)
+  if ($focused.Count -ne 1) {
+    throw "GlazeWM did not report exactly one focused workspace."
+  }
+  return [string]$focused[0].name
+}
+
+function Restore-ManagedGlazeWorkspaceFocus {
+  param([string]$WorkspaceName)
+  if ([string]::IsNullOrWhiteSpace($WorkspaceName)) {
+    return
+  }
+  $result = Invoke-GlazeCliProcess `
+    -GlazeWMPath $glazeCliPath `
+    -Arguments @("command", "focus", "--workspace", $WorkspaceName)
+  $raw = $result.StandardOutput.Trim()
+  if ($result.ExitCode -ne 0) {
+    throw (
+      "GlazeWM could not restore workspace focus: " +
+      $result.StandardError.Trim()
+    )
+  }
+  $response = $raw | ConvertFrom-Json -ErrorAction Stop
+  if (-not [bool]$response.success) {
+    throw "GlazeWM rejected workspace focus restoration."
+  }
+}
+
 function Invoke-ManagedDesktopRefresh {
   $syncScript = Join-Path `
     $env:LOCALAPPDATA `
@@ -84,20 +130,43 @@ function Invoke-ManagedDesktopRefresh {
 $profileMutex = New-Object System.Threading.Mutex `
   -ArgumentList $false, "Local\DotfilesMonitorProfileSwitch"
 $mutexAcquired = $false
+$syncMutex = New-Object System.Threading.Mutex `
+  -ArgumentList $false, "Local\DotfilesGlazeWorkspaceSync"
+$syncMutexAcquired = $false
 try {
   try {
-    $mutexAcquired = $profileMutex.WaitOne([TimeSpan]::FromSeconds(30))
+    $mutexAcquired = $profileMutex.WaitOne(0)
   } catch [Threading.AbandonedMutexException] {
     $mutexAcquired = $true
   }
   if (-not $mutexAcquired) {
-    throw "Another monitor profile switch is still running."
+    throw "Another monitor profile switch is already running; request was not started."
+  }
+  try {
+    $syncMutexAcquired = $syncMutex.WaitOne(0)
+  } catch [Threading.AbandonedMutexException] {
+    $syncMutexAcquired = $true
+  }
+  if (-not $syncMutexAcquired) {
+    throw "GlazeWM workspace synchronization is running; profile switch was not started."
+  }
+  $focusedWorkspaceName = if ($ValidateOnly) {
+    ""
+  } else {
+    Get-ManagedGlazeFocusedWorkspaceName
   }
 
   if ($Recover) {
     $result = Invoke-MonitorProfileRollback `
       -InstallRoot $InstallRoot
-    Invoke-ManagedDesktopRefresh
+    $syncMutex.ReleaseMutex()
+    $syncMutexAcquired = $false
+    try {
+      Invoke-ManagedDesktopRefresh
+    } finally {
+      Restore-ManagedGlazeWorkspaceFocus `
+        -WorkspaceName $focusedWorkspaceName
+    }
     $result
     return
   }
@@ -149,6 +218,8 @@ try {
           -Name $profileName `
           -InstallRoot $profileInstallRoot
       }.GetNewClosure()
+      $syncMutex.ReleaseMutex()
+      $syncMutexAcquired = $false
       $result = Invoke-GlazeSafeMonitorExpansion `
         -GlazeWMPath $glazeCliPath `
         -ManagerPath $glazeManagerPath `
@@ -156,17 +227,32 @@ try {
         -MonitorSyncModulePath $glazeModulePath `
         -ApplyProfile $applyProfile
     } else {
-      Set-ManagedGlazeWorkspaceBindings -ProfileName $Name
+      if ($currentMonitorCount -ge $targetMonitorCount) {
+        Set-ManagedGlazeWorkspaceBindings -ProfileName $Name
+      }
       $result = Invoke-MonitorProfile `
         -Name $Name `
         -InstallRoot $InstallRoot
     }
   }
   if (-not $ValidateOnly) {
-    Invoke-ManagedDesktopRefresh
+    if ($syncMutexAcquired) {
+      $syncMutex.ReleaseMutex()
+      $syncMutexAcquired = $false
+    }
+    try {
+      Invoke-ManagedDesktopRefresh
+    } finally {
+      Restore-ManagedGlazeWorkspaceFocus `
+        -WorkspaceName $focusedWorkspaceName
+    }
   }
   $result
 } finally {
+  if ($syncMutexAcquired) {
+    $syncMutex.ReleaseMutex()
+  }
+  $syncMutex.Dispose()
   if ($mutexAcquired) {
     $profileMutex.ReleaseMutex()
   }

@@ -11,7 +11,7 @@ import {
 
 test('sortWorkspaces orders numeric names before named workspaces', () => {
   const workspaces = sortWorkspaces([
-    { name: 'vert' },
+    { name: 'right-top' },
     { name: '10' },
     { name: '2' },
     { name: '1' },
@@ -19,7 +19,7 @@ test('sortWorkspaces orders numeric names before named workspaces', () => {
 
   assert.deepEqual(
     workspaces.map(workspace => workspace.name),
-    ['1', '2', '10', 'vert'],
+    ['1', '2', '10', 'right-top'],
   );
 });
 
@@ -28,7 +28,7 @@ test('getSurfaceWorkspaces keeps numeric workspaces and omits desktop-only names
     { name: 'left' },
     { name: '6' },
     { name: '2' },
-    { name: 'vert' },
+    { name: 'right-bottom' },
     { name: '1' },
   ];
 

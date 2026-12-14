@@ -274,6 +274,14 @@ function Get-MonitorProfileConfiguration {
   return $configuration
 }
 
+function Assert-ManagedMonitorInventory {
+  param([Parameter(Mandatory = $true)][object[]]$Inventory)
+
+  if (@($Inventory | Where-Object Active).Count -gt 3) {
+    throw "The three-display profiles cannot be applied while a fourth display is active."
+  }
+}
+
 function Get-MonitorProfileExpectedState {
   param(
     [string]$Name,
@@ -577,6 +585,7 @@ function Invoke-MonitorProfile {
   $configuration = Get-MonitorProfileConfiguration -InstallRoot $InstallRoot
   $currentConfig = Get-DisplayConfig
   $inventory = @(Get-MonitorInventory -DisplayConfig $currentConfig)
+  Assert-ManagedMonitorInventory -Inventory $inventory
   Resolve-MonitorRoleMap -ConfiguredMonitors $configuration.monitors -Inventory $inventory | Out-Null
   $expected = @(Get-MonitorProfileExpectedState -Name $Name -ConfiguredMonitors $configuration.monitors)
   $profilePath = Join-Path (Join-Path $InstallRoot "profiles") (

@@ -62,15 +62,11 @@ function Test-GlazeBoundsEqual {
   )
 }
 
-function Get-GlazeWorkspaceMonitorMovePlan {
+function Get-GlazeWorkspaceTargetIndexes {
   [CmdletBinding()]
   param(
-    [Parameter(Mandatory = $true)]
-    [ValidateNotNullOrEmpty()]
-    [object[]]$Monitors,
-
-    [Parameter(Mandatory = $true)]
-    [object]$PrimaryBounds
+    [Parameter(Mandatory = $true)][ValidateNotNullOrEmpty()][object[]]$Monitors,
+    [Parameter(Mandatory = $true)][object]$PrimaryBounds
   )
 
   $ordered = @($Monitors | Sort-Object `
@@ -92,14 +88,15 @@ function Get-GlazeWorkspaceMonitorMovePlan {
   )
   $primaryIndexes = @(
     for ($index = 0; $index -lt $ordered.Count; $index++) {
-      $bounds = Get-GlazeContainerBounds -Container $ordered[$index]
       $isPrimary = if ($matchByDeviceName) {
         ([string]$ordered[$index].deviceName).Equals(
           $primaryDeviceName,
           [StringComparison]::OrdinalIgnoreCase
         )
       } else {
-        Test-GlazeBoundsEqual -First $bounds -Second $PrimaryBounds
+        Test-GlazeBoundsEqual `
+          -First (Get-GlazeContainerBounds $ordered[$index]) `
+          -Second $PrimaryBounds
       }
       if ($isPrimary) {
         $index
@@ -111,6 +108,44 @@ function Get-GlazeWorkspaceMonitorMovePlan {
   }
 
   $primaryIndex = $primaryIndexes[0]
+  $leftIndexes = @(
+    0..($ordered.Count - 1) | Where-Object {
+      (Get-GlazeContainerBounds $ordered[$_]).X -lt $PrimaryBounds.X
+    }
+  )
+  $rightIndexes = @(
+    0..($ordered.Count - 1) | Where-Object {
+      (Get-GlazeContainerBounds $ordered[$_]).X -gt $PrimaryBounds.X
+    } | Sort-Object @{ Expression = { (Get-GlazeContainerBounds $ordered[$_]).Y } }
+  )
+  return [pscustomobject]@{
+    Primary = $primaryIndex
+    Left = if ($leftIndexes.Count) { $leftIndexes[0] } else { $primaryIndex }
+    RightTop = if ($rightIndexes.Count) { $rightIndexes[0] } else { $primaryIndex }
+    RightBottom = if ($rightIndexes.Count -gt 1) {
+      $rightIndexes[-1]
+    } else {
+      $primaryIndex
+    }
+  }
+}
+
+function Get-GlazeWorkspaceMonitorMovePlan {
+  [CmdletBinding()]
+  param(
+    [Parameter(Mandatory = $true)]
+    [ValidateNotNullOrEmpty()]
+    [object[]]$Monitors,
+
+    [Parameter(Mandatory = $true)]
+    [object]$PrimaryBounds
+  )
+
+  $ordered = @($Monitors | Sort-Object `
+    @{ Expression = { (Get-GlazeContainerBounds $_).X } }, `
+    @{ Expression = { (Get-GlazeContainerBounds $_).Y } })
+  $targets = Get-GlazeWorkspaceTargetIndexes `
+    -Monitors $ordered -PrimaryBounds $PrimaryBounds
   for ($monitorIndex = 0; $monitorIndex -lt $ordered.Count; $monitorIndex++) {
     foreach ($workspace in @(Get-GlazeWorkspacesInContainer $ordered[$monitorIndex])) {
       if (
@@ -121,16 +156,30 @@ function Get-GlazeWorkspaceMonitorMovePlan {
       }
       $name = [string]$workspace.name
       $targetIndex = switch -Regex ($name) {
-        '^(?:[1-9]|1[0-2])$' { $primaryIndex; break }
-        '^left$' { 0; break }
-        '^vert$' { $ordered.Count - 1; break }
+        '^(?:[1-9]|1[0-2])$' { $targets.Primary; break }
+        '^left$' { $targets.Left; break }
+        '^right-top$' { $targets.RightTop; break }
+        '^right-bottom$' { $targets.RightBottom; break }
         default { $null }
       }
       if ($null -eq $targetIndex -or $targetIndex -eq $monitorIndex) {
         continue
       }
-      $direction = if ($targetIndex -lt $monitorIndex) { "left" } else { "right" }
-      foreach ($step in 1..[Math]::Abs($targetIndex - $monitorIndex)) {
+      $increment = if ($targetIndex -lt $monitorIndex) { -1 } else { 1 }
+      for (
+        $stepIndex = $monitorIndex;
+        $stepIndex -ne $targetIndex;
+        $stepIndex += $increment
+      ) {
+        $from = Get-GlazeContainerBounds $ordered[$stepIndex]
+        $to = Get-GlazeContainerBounds $ordered[$stepIndex + $increment]
+        $direction = if ($from.X -eq $to.X) {
+          if ($to.Y -lt $from.Y) { "up" } else { "down" }
+        } elseif ($to.X -lt $from.X) {
+          "left"
+        } else {
+          "right"
+        }
         [pscustomobject]@{
           WorkspaceId = [string]$workspace.id
           WorkspaceName = $name
@@ -189,16 +238,17 @@ function Get-GlazeWorkspaceBindingPlan {
   } else {
     $primaryIndex
   }
-  $vertIndex = if ($ProfileName -eq "all" -and $monitorCount -eq 3) {
+  $rightTopIndex = if ($ProfileName -eq "all" -and $monitorCount -eq 3) {
     2
   } else {
     $primaryIndex
   }
 
-  foreach ($name in @((1..12 | ForEach-Object { [string]$_ }) + @("left", "vert"))) {
+  foreach ($name in @((1..12 | ForEach-Object { [string]$_ }) +
+    @("left", "right-top", "right-bottom"))) {
     $targetIndex = switch ($name) {
       "left" { $leftIndex; break }
-      "vert" { $vertIndex; break }
+      "right-top" { $rightTopIndex; break }
       default { $primaryIndex }
     }
     [pscustomobject]@{
@@ -244,29 +294,118 @@ function Get-GlazeMonitors {
   return $monitors
 }
 
+function Initialize-GlazeScreenInterop {
+  if ($null -ne ("GlazeMonitorScreenInterop.NativeMethods" -as [type])) {
+    return
+  }
+  Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+
+namespace GlazeMonitorScreenInterop {
+  [StructLayout(LayoutKind.Sequential)]
+  public struct Rect {
+    public int Left, Top, Right, Bottom;
+  }
+
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  public struct MonitorInfo {
+    public uint Size;
+    public Rect Monitor;
+    public Rect Work;
+    public uint Flags;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+    public string DeviceName;
+  }
+
+  public sealed class ScreenBounds {
+    public string DeviceName { get; set; }
+    public int X { get; set; }
+    public int Y { get; set; }
+    public int Width { get; set; }
+    public int Height { get; set; }
+    public bool Primary { get; set; }
+  }
+
+  public static class NativeMethods {
+    private delegate bool MonitorCallback(
+      IntPtr monitor, IntPtr context, ref Rect bounds, IntPtr data);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool EnumDisplayMonitors(
+      IntPtr context, IntPtr clip, MonitorCallback callback, IntPtr data);
+
+    [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW",
+      CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool GetMonitorInfo(
+      IntPtr monitor, ref MonitorInfo info);
+
+    public static ScreenBounds[] GetCurrentScreens() {
+      var screens = new List<ScreenBounds>();
+      int error = 0;
+      MonitorCallback callback = delegate(
+        IntPtr monitor, IntPtr context, ref Rect bounds, IntPtr data) {
+        var info = new MonitorInfo();
+        info.Size = (uint)Marshal.SizeOf(typeof(MonitorInfo));
+        if (!GetMonitorInfo(monitor, ref info)) {
+          error = Marshal.GetLastWin32Error();
+          return false;
+        }
+        screens.Add(new ScreenBounds {
+          DeviceName = info.DeviceName,
+          X = info.Monitor.Left,
+          Y = info.Monitor.Top,
+          Width = info.Monitor.Right - info.Monitor.Left,
+          Height = info.Monitor.Bottom - info.Monitor.Top,
+          Primary = (info.Flags & 1) != 0
+        });
+        return true;
+      };
+      if (!EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, callback, IntPtr.Zero)) {
+        throw new Win32Exception(error != 0 ? error : Marshal.GetLastWin32Error());
+      }
+      if (screens.Count == 0) {
+        throw new InvalidOperationException("Windows reported no active displays.");
+      }
+      return screens.ToArray();
+    }
+  }
+}
+'@
+}
+
+function Get-GlazeWindowsScreens {
+  # Screen.AllScreens caches the topology in the profile-switching process.
+  Initialize-GlazeScreenInterop
+  return @([GlazeMonitorScreenInterop.NativeMethods]::GetCurrentScreens())
+}
+
 function Get-WindowsPrimaryBounds {
-  Add-Type -AssemblyName System.Windows.Forms
-  $screen = [System.Windows.Forms.Screen]::PrimaryScreen
-  $bounds = $screen.Bounds
+  $screens = @(Get-GlazeWindowsScreens | Where-Object Primary)
+  if ($screens.Count -ne 1) {
+    throw "Windows did not report exactly one primary monitor."
+  }
+  $screen = $screens[0]
   return [pscustomobject]@{
     DeviceName = $screen.DeviceName
-    X = $bounds.X
-    Y = $bounds.Y
-    Width = $bounds.Width
-    Height = $bounds.Height
+    X = $screen.X
+    Y = $screen.Y
+    Width = $screen.Width
+    Height = $screen.Height
   }
 }
 
 function Get-WindowsScreenBounds {
-  Add-Type -AssemblyName System.Windows.Forms
   return @(
-    [System.Windows.Forms.Screen]::AllScreens | ForEach-Object {
+    Get-GlazeWindowsScreens | ForEach-Object {
       [pscustomobject]@{
         DeviceName = $_.DeviceName
-        X = $_.Bounds.X
-        Y = $_.Bounds.Y
-        Width = $_.Bounds.Width
-        Height = $_.Bounds.Height
+        X = $_.X
+        Y = $_.Y
+        Width = $_.Width
+        Height = $_.Height
       }
     }
   )
@@ -433,16 +572,31 @@ function Set-GlazeWorkspaceBindingsForCurrentTopology {
     [Parameter(Mandatory = $true)][object[]]$Monitors
   )
 
-  $profileName = switch (@($Monitors).Count) {
-    3 { "all"; break }
-    2 { "left-center"; break }
-    1 { "right-only"; break }
-    default { throw "The active monitor count does not match a managed profile." }
+  $targets = Get-GlazeWorkspaceTargetIndexes `
+    -Monitors $Monitors -PrimaryBounds (Get-WindowsPrimaryBounds)
+  $plan = @(
+    foreach ($name in @((1..12 | ForEach-Object { [string]$_ }) +
+      @("left", "right-top", "right-bottom"))) {
+      $targetIndex = switch ($name) {
+        "left" { $targets.Left; break }
+        "right-top" { $targets.RightTop; break }
+        "right-bottom" { $targets.RightBottom; break }
+        default { $targets.Primary }
+      }
+      [pscustomobject]@{
+        WorkspaceName = $name
+        MonitorIndex = $targetIndex
+      }
+    }
+  )
+  foreach ($binding in $plan) {
+    Invoke-GlazeCliCommand -GlazeWMPath $GlazeWMPath -Arguments @(
+      "command", "update-workspace-config",
+      "--workspace", $binding.WorkspaceName,
+      "--bind-to-monitor", [string]$binding.MonitorIndex
+    ) | Out-Null
   }
-  return Set-GlazeWorkspaceBindingsForProfile `
-    -GlazeWMPath $GlazeWMPath `
-    -ProfileName $profileName `
-    -Monitors $Monitors
+  return $plan
 }
 
 function Ensure-GlazeManagedWorkspaces {
@@ -454,7 +608,8 @@ function Ensure-GlazeManagedWorkspaces {
 
   $current = @($Monitors)
   $managedNames = @(
-    (1..12 | ForEach-Object { [string]$_ }) + @("left", "vert")
+    (1..12 | ForEach-Object { [string]$_ }) +
+    @("left", "right-top", "right-bottom")
   )
   foreach ($name in $managedNames) {
     $exists = @(
@@ -481,6 +636,7 @@ function Invoke-GlazeWorkspaceMonitorSyncCore {
   $monitors = @(Wait-GlazeMonitorTopology `
     -GlazeWMPath $GlazeWMPath `
     -TimeoutSeconds 180)
+  $focusedWorkspaceName = Get-GlazeFocusedWorkspaceName -Monitors $monitors
   $monitors = @(Ensure-GlazeManagedWorkspaces `
     -GlazeWMPath $GlazeWMPath `
     -Monitors $monitors)
@@ -489,7 +645,6 @@ function Invoke-GlazeWorkspaceMonitorSyncCore {
     -Monitors $monitors |
     Out-Null
   $monitors = @(Get-GlazeMonitors -GlazeWMPath $GlazeWMPath)
-  $focusedWorkspaceName = Get-GlazeFocusedWorkspaceName -Monitors $monitors
   $plan = @()
   try {
     $plan = @(Get-GlazeWorkspaceMonitorMovePlan `
@@ -497,7 +652,13 @@ function Invoke-GlazeWorkspaceMonitorSyncCore {
       -PrimaryBounds $primaryBounds |
         Select-Object *, @{
           Name = "AuxiliaryFirst"
-          Expression = { if ($_.WorkspaceName -in @("left", "vert")) { 0 } else { 1 } }
+          Expression = {
+            if ($_.WorkspaceName -in @("left", "right-top", "right-bottom")) {
+              0
+            } else {
+              1
+            }
+          }
         } |
         Sort-Object AuxiliaryFirst, WorkspaceName)
     foreach ($move in $plan) {
@@ -996,6 +1157,7 @@ function Invoke-GlazeMonitorProfileRefresh {
   if ($LASTEXITCODE -ne 0) {
     return [pscustomobject]@{ Active = $false; Reason = "Manager inactive" }
   }
+  $moves = @(Invoke-GlazeWorkspaceMonitorSync -GlazeWMPath $GlazeWMPath)
   $zebar = if ($RestartZebar) {
     Ensure-GlazeZebar `
       -ZebarPath $ZebarPath `
@@ -1003,7 +1165,6 @@ function Invoke-GlazeMonitorProfileRefresh {
   } else {
     $null
   }
-  $moves = @(Invoke-GlazeWorkspaceMonitorSync -GlazeWMPath $GlazeWMPath)
   return [pscustomobject]@{
     Active = $true
     WorkspaceMoveCount = $moves.Count

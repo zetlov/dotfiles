@@ -34,6 +34,16 @@ Context "Pinned DisplayConfig dependency" {
 }
 
 Context "Supported profiles" {
+  It "refuses to apply a three-display profile while a fourth display is active" {
+    InModuleScope MonitorProfiles {
+      $inventory = @(1..4 | ForEach-Object {
+        [pscustomobject]@{ Active = $true }
+      })
+      { Assert-ManagedMonitorInventory -Inventory $inventory } |
+        Should -Throw "*fourth display*"
+    }
+  }
+
   It "defines only the requested profile names and files" {
     $profiles = @(Get-MonitorProfileCatalog)
 
@@ -234,7 +244,8 @@ Context "Managed scripts" {
     $source | Should -Match '-AllowZebarWidgetRelaunch'
     $source | Should -Match 'Set-GlazeWorkspaceBindingsForProfile'
     $source | Should -Match 'New-Object System\.Threading\.Mutex'
-    $source | Should -Match 'WaitOne'
+    $source | Should -Match 'Local\\DotfilesGlazeWorkspaceSync'
+    $source | Should -Match 'Test-GlazeManagerActive'
   }
 
   It "prepares GlazeWM before changing DisplayConfig" {
@@ -246,14 +257,41 @@ Context "Managed scripts" {
     $applyIndex | Should -BeGreaterThan $prepareIndex
   }
 
-  It "uses a fail-closed safe restart for one-to-many monitor expansion" {
+  It "rejects overlapping profile switches without leaving a waiter" {
     $source = Get-Content -LiteralPath $switchScriptPath -Raw
 
-    $source | Should -Match 'GlazeWMSafeRestart\.psm1'
-    $source | Should -Match 'Test-GlazeMonitorExpansion'
+    $source | Should -Match 'WaitOne\(0\)'
+    $source | Should -Not -Match 'WaitOne\(\[TimeSpan\]::FromSeconds\(30\)\)'
+    $source | Should -Match 'request was not started'
+    $source | Should -Match 'Invoke-GlazeCliProcess'
+    $source | Should -Not -Match '& \$glazeCliPath query workspaces'
+  }
+
+  It "releases workspace synchronization before nested refresh and safe expansion" {
+    $source = Get-Content -LiteralPath $switchScriptPath -Raw
+    $releaseCalls = @([regex]::Matches($source, '\$syncMutex\.ReleaseMutex\(\)'))
+    $safeExpansionIndex = $source.IndexOf('$result = Invoke-GlazeSafeMonitorExpansion')
+    $refreshIndex = $source.LastIndexOf('Invoke-ManagedDesktopRefresh')
+
+    $releaseCalls.Count | Should -BeGreaterOrEqual 4
+    $source.LastIndexOf(
+      '$syncMutex.ReleaseMutex()',
+      $safeExpansionIndex
+    ) | Should -BeLessThan $safeExpansionIndex
+    $source.LastIndexOf(
+      '$syncMutex.ReleaseMutex()',
+      $refreshIndex
+    ) | Should -BeLessThan $refreshIndex
+  }
+
+  It "uses uncloak-verified safe restart when expanding from one monitor" {
+    $source = Get-Content -LiteralPath $switchScriptPath -Raw
+
     $source | Should -Match 'Invoke-GlazeSafeMonitorExpansion'
-    $source | Should -Match 'Safe GlazeWM expansion support is missing'
-    $source | Should -Match 'System\.Windows\.Forms\.Screen.*AllScreens'
+    $source | Should -Match 'Test-GlazeMonitorExpansion'
+    $source | Should -Match '\$currentMonitorCount -eq 1'
+    $source | Should -Match '\$targetMonitorCount -gt 1'
+    $source | Should -Match '\$currentMonitorCount -ge \$targetMonitorCount'
   }
 
   It "resolves the default install root after File parameter binding" {

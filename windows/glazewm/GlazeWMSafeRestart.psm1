@@ -81,15 +81,76 @@ function ConvertFrom-GlazeResponse {
   return $response
 }
 
+function ConvertTo-GlazeCliArgument {
+  param([Parameter(Mandatory = $true)][AllowEmptyString()][string]$Argument)
+
+  if ($Argument.Contains('"')) {
+    throw "GlazeWM CLI arguments must not contain double quotes."
+  }
+  if ($Argument.Length -eq 0 -or $Argument -match '\s') {
+    return '"' + $Argument + '"'
+  }
+  return $Argument
+}
+
+function Invoke-GlazeCliProcess {
+  [CmdletBinding()]
+  param(
+    [Parameter(Mandatory = $true)][string]$GlazeWMPath,
+    [Parameter(Mandatory = $true)][string[]]$Arguments,
+    [ValidateRange(100, 60000)][int]$TimeoutMilliseconds = 5000
+  )
+
+  $startInfo = [Diagnostics.ProcessStartInfo]::new()
+  $startInfo.FileName = $GlazeWMPath
+  $startInfo.Arguments = (@($Arguments | ForEach-Object {
+    ConvertTo-GlazeCliArgument -Argument $_
+  }) -join " ")
+  $startInfo.UseShellExecute = $false
+  $startInfo.CreateNoWindow = $true
+  $startInfo.RedirectStandardOutput = $true
+  $startInfo.RedirectStandardError = $true
+
+  $process = [Diagnostics.Process]::new()
+  $process.StartInfo = $startInfo
+  try {
+    if (-not $process.Start()) {
+      throw "GlazeWM CLI process could not be started."
+    }
+    $standardOutput = $process.StandardOutput.ReadToEndAsync()
+    $standardError = $process.StandardError.ReadToEndAsync()
+    if (-not $process.WaitForExit($TimeoutMilliseconds)) {
+      try {
+        $process.Kill()
+        $process.WaitForExit()
+      } catch {
+        # Preserve the timeout as the primary failure.
+      }
+      throw "GlazeWM CLI timed out after $TimeoutMilliseconds milliseconds."
+    }
+    return [pscustomobject]@{
+      ExitCode = $process.ExitCode
+      StandardOutput = $standardOutput.Result
+      StandardError = $standardError.Result
+    }
+  } finally {
+    $process.Dispose()
+  }
+}
+
 function Invoke-GlazeQuery {
   param(
     [Parameter(Mandatory = $true)][string]$GlazeWMPath,
     [Parameter(Mandatory = $true)][string]$Query
   )
 
-  $raw = (& $GlazeWMPath query $Query 2>&1 | Out-String).Trim()
-  if ($LASTEXITCODE -ne 0) {
-    throw "GlazeWM $Query query failed: $raw"
+  $result = Invoke-GlazeCliProcess `
+    -GlazeWMPath $GlazeWMPath `
+    -Arguments @("query", $Query)
+  $raw = $result.StandardOutput.Trim()
+  if ($result.ExitCode -ne 0) {
+    $errorText = $result.StandardError.Trim()
+    throw "GlazeWM $Query query failed: $errorText"
   }
   return ConvertFrom-GlazeResponse -Raw $raw -Operation "$Query query"
 }
@@ -417,9 +478,13 @@ function Invoke-GlazeCommand {
     [Parameter(Mandatory = $true)][string[]]$Arguments
   )
 
-  $raw = (& $GlazeWMPath @Arguments 2>&1 | Out-String).Trim()
-  if ($LASTEXITCODE -ne 0) {
-    throw "GlazeWM command failed: $raw"
+  $result = Invoke-GlazeCliProcess `
+    -GlazeWMPath $GlazeWMPath `
+    -Arguments $Arguments
+  $raw = $result.StandardOutput.Trim()
+  if ($result.ExitCode -ne 0) {
+    $errorText = $result.StandardError.Trim()
+    throw "GlazeWM command failed: $errorText"
   }
   [void](ConvertFrom-GlazeResponse -Raw $raw -Operation "command")
 }
@@ -566,12 +631,10 @@ function Wait-GlazeManagerReady {
 function Test-GlazeManagerActive {
   param([Parameter(Mandatory = $true)][string]$GlazeWMPath)
 
-  try {
-    & $GlazeWMPath query app-metadata 2>$null | Out-Null
-    return $LASTEXITCODE -eq 0
-  } catch {
-    return $false
-  }
+  $result = Invoke-GlazeCliProcess `
+    -GlazeWMPath $GlazeWMPath `
+    -Arguments @("query", "app-metadata")
+  return $result.ExitCode -eq 0
 }
 
 function Sync-GlazeMonitorTopology {
@@ -693,7 +756,7 @@ function Restore-GlazeWindowSnapshot {
       [long]$_.handle -eq [long]$focused[0].Handle
     } | Select-Object -First 1
     Invoke-GlazeCommand -GlazeWMPath $GlazeWMPath -Arguments @(
-      "command", "--id", [string]$focusedWindow.id, "focus"
+      "command", "focus", "--container-id", [string]$focusedWindow.id
     )
   }
 }
@@ -807,6 +870,8 @@ function Invoke-GlazeSafeMonitorExpansion {
 
 Export-ModuleMember -Function @(
   "Test-GlazeMonitorExpansion",
+  "Test-GlazeManagerActive",
+  "Invoke-GlazeCliProcess",
   "New-GlazeWindowSnapshot",
   "Invoke-GlazeSafeMonitorExpansion"
 )
