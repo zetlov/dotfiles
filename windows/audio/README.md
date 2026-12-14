@@ -1,17 +1,16 @@
 # Windows audio output switching
 
-The active Windows audio component installs a private `Ctrl+Alt+F12` shell
-transport and the runtime files under:
+The active Windows audio component installs its runtime files under:
 
 ```text
 %LOCALAPPDATA%\dotfiles\audio
 ```
 
-Kanata maps held `F13/F15+M` to that transport chord. The shortcut is stored in
-the current user's Start Menu Programs folder, so Windows Explorer registers it
-without another resident hotkey daemon. `Ctrl+Alt+F12` is an implementation
-detail; the user-facing binding is held `F13/F15+M`. The Komorebi rollback
-configuration does not register a competing audio binding.
+Kanata maps held `F13/F15+M` to `Ctrl+Alt+F12`. The active GlazeWM desktop and
+Surface profiles run the switcher on that chord. The Start Menu Programs
+shortcut remains available for manual launch without a registered hotkey, so
+Explorer does not compete with GlazeWM for the chord. The Komorebi rollback
+configuration does not register an audio binding.
 
 `audio-output.local.json` can override the checked-in device patterns without
 being tracked. During migration, the installer also accepts the existing

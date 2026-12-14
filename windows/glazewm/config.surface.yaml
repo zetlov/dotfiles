@@ -147,6 +147,8 @@ keybindings:
     bindings: ['ctrl+alt+t']
   - commands: ['shell-exec zen']
     bindings: ['ctrl+alt+b']
+  - commands: ['shell-exec --hide-window powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "%LOCALAPPDATA%\dotfiles\audio\switch-audio.ps1"']
+    bindings: ['ctrl+alt+f12']
   - commands: ['toggle-floating --centered']
     bindings: ['ctrl+alt+f']
   - commands: ['toggle-fullscreen']

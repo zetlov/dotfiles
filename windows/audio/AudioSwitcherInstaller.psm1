@@ -75,7 +75,7 @@ function Test-AudioSwitcherShortcutSpec {
     [Parameter(Mandatory = $true)][string]$ExpectedTarget,
     [Parameter(Mandatory = $true)][string]$ExpectedArguments,
     [Parameter(Mandatory = $true)][string]$ExpectedWorkingDirectory,
-    [Parameter(Mandatory = $true)][string]$ExpectedHotkey
+    [Parameter(Mandatory = $true)][AllowEmptyString()][string]$ExpectedHotkey
   )
 
   if (-not (Test-Path -LiteralPath $ShortcutPath -PathType Leaf)) {
@@ -133,7 +133,7 @@ function Install-AudioSwitcherShortcut {
     [Parameter(Mandatory = $true)][string]$TargetPath,
     [Parameter(Mandatory = $true)][string]$Arguments,
     [Parameter(Mandatory = $true)][string]$WorkingDirectory,
-    [Parameter(Mandatory = $true)][string]$Hotkey,
+    [Parameter(Mandatory = $true)][AllowEmptyString()][string]$Hotkey,
     [switch]$Force
   )
 

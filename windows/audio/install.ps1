@@ -52,7 +52,8 @@ $arguments = Get-AudioSwitcherPowerShellArguments `
   -ScriptPath $switchDestinationPath
 $shortcutPath = Join-Path $ProgramsRoot "Dotfiles Audio Output.lnk"
 
-$hotkey = "CTRL+ALT+F12"
+$hotkey = ""
+$previousHotkey = "CTRL+ALT+F12"
 $legacyHotkey = "CTRL+ALT+M"
 $shortcutExists = Test-Path -LiteralPath $shortcutPath -PathType Leaf
 $shortcutMatches = $shortcutExists -and (
@@ -63,6 +64,14 @@ $shortcutMatches = $shortcutExists -and (
     -ExpectedWorkingDirectory $InstallRoot `
     -ExpectedHotkey $hotkey
 )
+$previousShortcutMatches = $shortcutExists -and (
+  Test-AudioSwitcherShortcutSpec `
+    -ShortcutPath $shortcutPath `
+    -ExpectedTarget $powershellPath `
+    -ExpectedArguments $arguments `
+    -ExpectedWorkingDirectory $InstallRoot `
+    -ExpectedHotkey $previousHotkey
+)
 $legacyShortcutMatches = $shortcutExists -and (
   Test-AudioSwitcherShortcutSpec `
     -ShortcutPath $shortcutPath `
@@ -71,11 +80,13 @@ $legacyShortcutMatches = $shortcutExists -and (
     -ExpectedWorkingDirectory $InstallRoot `
     -ExpectedHotkey $legacyHotkey
 )
-$replaceOwnedLegacyShortcut = $legacyShortcutMatches -and -not $shortcutMatches
+$replaceOwnedLegacyShortcut = (
+  $previousShortcutMatches -or $legacyShortcutMatches
+) -and -not $shortcutMatches
 
 if (
   $shortcutExists -and -not $shortcutMatches -and
-  -not $legacyShortcutMatches -and -not $Force
+  -not $previousShortcutMatches -and -not $legacyShortcutMatches -and -not $Force
 ) {
   throw "Refusing to replace a modified audio shortcut: $shortcutPath"
 }

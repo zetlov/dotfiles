@@ -117,6 +117,30 @@ Describe "Active Windows audio switcher" {
         Should -BeTrue
     }
 
+    It "clears an owned transport hotkey without deleting the shortcut" {
+      Install-AudioSwitcherShortcut `
+        -ShortcutPath $shortcutPath `
+        -TargetPath $targetPath `
+        -Arguments $arguments `
+        -WorkingDirectory $workingDirectory `
+        -Hotkey "CTRL+ALT+F12"
+
+      Install-AudioSwitcherShortcut `
+        -ShortcutPath $shortcutPath `
+        -TargetPath $targetPath `
+        -Arguments $arguments `
+        -WorkingDirectory $workingDirectory `
+        -Hotkey "" `
+        -Force
+
+      Test-AudioSwitcherShortcutSpec `
+        -ShortcutPath $shortcutPath `
+        -ExpectedTarget $targetPath `
+        -ExpectedArguments $arguments `
+        -ExpectedWorkingDirectory $workingDirectory `
+        -ExpectedHotkey "" | Should -BeTrue
+    }
+
     It "refuses to replace an unexpected existing shortcut" {
       $shell = New-Object -ComObject WScript.Shell
       $shortcut = $shell.CreateShortcut($shortcutPath)
@@ -184,6 +208,7 @@ Describe "Active Windows audio switcher" {
 
   It "installs the pinned dependency and managed runtime files" {
     $source = Get-Content -LiteralPath $installScriptPath -Raw
+    $source | Should -Match '\$hotkey = ""'
     $source | Should -Match '"CTRL\+ALT\+F12"'
     $source | Should -Match 'legacyShortcutMatches'
 

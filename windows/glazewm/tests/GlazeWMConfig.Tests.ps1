@@ -138,6 +138,18 @@ Describe "GlazeWM managed configuration" {
     }
   }
 
+  It "starts audio switching directly from both GlazeWM profiles" {
+    foreach ($path in @($configPath, $surfaceConfigPath)) {
+      $config = Get-Content -LiteralPath $path -Raw
+      $config | Should -Match (
+        '(?m)^  - commands: \[' +
+        '\x27shell-exec --hide-window powershell.exe .*' +
+        'dotfiles\\audio\\switch-audio.ps1.*\x27\]\r?\n' +
+        '    bindings: \[\x27ctrl\+alt\+f12\x27\]$'
+      )
+    }
+  }
+
   It "accepts the private function keys emitted by the current Kanata layer" {
     $config = Get-Content -LiteralPath $configPath -Raw
     $kanata = Get-Content -LiteralPath $kanataPath -Raw
