@@ -573,6 +573,8 @@ function Invoke-GlazeStartupWorkspacePlacement {
     [ValidateRange(1, 300)]
     [int]$WaitSeconds = 60,
 
+    [string[]]$ExcludedWorkspaceNames = @(),
+
     [scriptblock]$CommandInvoker,
 
     [scriptblock]$WindowProcessIdResolver
@@ -603,6 +605,9 @@ function Invoke-GlazeStartupWorkspacePlacement {
 
     $targets = @(
       foreach ($workspace in @($response.data.workspaces)) {
+        if ([string]$workspace.name -in $ExcludedWorkspaceNames) {
+          continue
+        }
         foreach ($window in @(Get-GlazeWindowsInContainer -Container $workspace)) {
           if (
             $window.PSObject.Properties.Name -contains "processName" -and

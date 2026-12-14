@@ -337,6 +337,28 @@ Describe "GlazeWM automatic tiling" {
       )
   }
 
+  It "preserves auxiliary windows on excluded workspaces" {
+    $script:placementInvocations = @()
+    $invoker = {
+      param($request)
+      $script:placementInvocations += , (@($request.Arguments) -join " ")
+      $response = @{
+        success = $true
+        data = @{ workspaces = @(
+          @{ name = "3"; children = @(@{ type = "window"; id = "main"; processName = "Todoist" }) },
+          @{ name = "right-top"; children = @(@{ type = "window"; id = "extra"; processName = "Todoist" }) }
+        ) }
+      } | ConvertTo-Json -Depth 6 -Compress
+      [pscustomobject]@{ Output = @($response); ExitCode = 0 }
+    }
+
+    Invoke-GlazeStartupWorkspacePlacement -GlazeWMPath "fake" `
+      -ProcessName "Todoist" -WorkspaceName "3" `
+      -ExcludedWorkspaceNames @("right-top") -CommandInvoker $invoker
+
+    $script:placementInvocations | Should -Be @("query workspaces")
+  }
+
   It "does not move startup windows that are already in the requested workspace" {
     $script:placementInvocations = @()
     $invoker = {

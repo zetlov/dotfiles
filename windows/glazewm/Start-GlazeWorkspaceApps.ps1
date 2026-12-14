@@ -44,13 +44,17 @@ try {
 }
 
 $modulePath = Join-Path $PSScriptRoot "GlazeWMAutoTile.psm1"
+$auxiliaryModulePath = Join-Path $PSScriptRoot "GlazeWMAuxiliaryWindows.psm1"
 $monitorSyncModulePath = Join-Path $PSScriptRoot "GlazeWMMonitorSync.psm1"
-foreach ($requiredModulePath in @($modulePath, $monitorSyncModulePath)) {
+foreach ($requiredModulePath in @(
+  $modulePath, $auxiliaryModulePath, $monitorSyncModulePath
+)) {
   if (-not (Test-Path -LiteralPath $requiredModulePath -PathType Leaf)) {
     throw "GlazeWM helper module is missing: $requiredModulePath"
   }
 }
 Import-Module $modulePath -Force -ErrorAction Stop
+Import-Module $auxiliaryModulePath -Force -ErrorAction Stop
 Import-Module $monitorSyncModulePath -Force -ErrorAction Stop
 
 $waitSeconds = [int]$config.managerWaitSeconds
@@ -124,6 +128,24 @@ foreach ($app in $applications) {
     throw "Duplicate startup process name: $processName"
   }
   $seenProcesses[$normalized] = $true
+}
+
+$auxiliaryWindows = @($config.auxiliaryWindows)
+foreach ($auxiliary in $auxiliaryWindows) {
+  if ($auxiliary.kind -notin @("obsidian-daily", "todoist-home")) {
+    throw "Unsupported auxiliary window kind: $($auxiliary.kind)"
+  }
+  if ([string]$auxiliary.workspace -notmatch '^[A-Za-z0-9._ -]+$') {
+    throw "Invalid auxiliary workspace: $($auxiliary.workspace)"
+  }
+  if ($auxiliary.kind -eq "obsidian-daily") {
+    if ($auxiliary.processName -ne "Obsidian" -or
+        [string]::IsNullOrWhiteSpace([string]$auxiliary.vault)) {
+      throw "Obsidian daily window needs an Obsidian process and vault."
+    }
+  } elseif ($auxiliary.processName -ne "Todoist") {
+    throw "Todoist Home window needs a Todoist process."
+  }
 }
 
 $deadline = (Get-Date).AddSeconds($waitSeconds)
@@ -272,6 +294,30 @@ foreach ($entry in $launchedApplications) {
     -WorkspaceName ([string](Get-OptionalAppProperty `
       -Application $app `
       -Name "startupWorkspace")) `
+    -ExcludedWorkspaceNames @($auxiliaryWindows | Where-Object {
+      $_.processName -eq $app.processName
+    } | ForEach-Object { [string]$_.workspace }) `
+    -WaitSeconds $workspacePlacementWaitSeconds
+}
+
+foreach ($auxiliary in $auxiliaryWindows) {
+  if ($auxiliary.kind -eq "obsidian-daily") {
+    $uri = "obsidian://daily?vault=$([uri]::EscapeDataString([string]$auxiliary.vault))&paneType=window"
+    $expectedTitlePrefix = "$(Get-Date -Format 'yyyy-MM-dd') - $($auxiliary.vault) - Obsidian"
+    $launchAction = { Start-Process -FilePath $uri | Out-Null }.GetNewClosure()
+  } else {
+    $expectedTitlePrefix = ""
+    $launchAction = {
+      param($window)
+      Invoke-GlazeTodoistHomeShortcut -GlazeWMPath $GlazeWMPath -Window $window
+    }.GetNewClosure()
+  }
+  Invoke-GlazeAuxiliaryWindow `
+    -GlazeWMPath $GlazeWMPath `
+    -ProcessName ([string]$auxiliary.processName) `
+    -WorkspaceName ([string]$auxiliary.workspace) `
+    -LaunchAction $launchAction `
+    -ExpectedTitlePrefix $expectedTitlePrefix `
     -WaitSeconds $workspacePlacementWaitSeconds
 }
 

@@ -293,6 +293,7 @@ $sourceMonitorSyncScript = Join-Path `
 $sourceSurfaceDisplayModule = Join-Path $PSScriptRoot "GlazeSurfaceDisplay.psm1"
 $sourceSurfaceWatcher = Join-Path $PSScriptRoot "Watch-GlazeSurfaceDisplay.ps1"
 $sourceStartupScript = Join-Path $PSScriptRoot "Start-GlazeWorkspaceApps.ps1"
+$sourceAuxiliaryModule = Join-Path $PSScriptRoot "GlazeWMAuxiliaryWindows.psm1"
 $sourceStartupConfig = Join-Path $PSScriptRoot "startup-apps.json"
 $sourceZebarInstaller = Join-Path $PSScriptRoot "..\zebar\install.ps1"
 
@@ -307,6 +308,7 @@ foreach ($sourcePath in @(
   $sourceSurfaceDisplayModule,
   $sourceSurfaceWatcher,
   $sourceStartupScript,
+  $sourceAuxiliaryModule,
   $sourceStartupConfig,
   $sourceZebarInstaller
 )) {
@@ -355,6 +357,10 @@ $runtimeDeployments = @(
   [pscustomobject]@{
     Source = $sourceStartupScript
     Destination = Join-Path $RuntimeRoot "Start-GlazeWorkspaceApps.ps1"
+  },
+  [pscustomobject]@{
+    Source = $sourceAuxiliaryModule
+    Destination = Join-Path $RuntimeRoot "GlazeWMAuxiliaryWindows.psm1"
   },
   [pscustomobject]@{
     Source = $sourceStartupConfig

@@ -153,7 +153,9 @@ Replacing a widget pack while Zebar is running likewise requires the explicit
 - Workspace 1 at login: Zen Browser (Personal profile)
 - Workspace 2: Discord and Spotify
 - Workspace 3: Todoist and Notion Calendar
-- Workspace 4: Obsidian and Notion
+- Workspace 4: Obsidian
+- `right-top`: a pop-out of today's Obsidian daily note and a second Todoist
+  Home window
 - Workspace 7: Zen Browser (MadoriLABO profile) and Slack
 - Workspace 9: Zen Browser (University profile) and Zotero
 - Workspace 11: registered games, floating and not centered
@@ -163,6 +165,12 @@ application on its corresponding workspace. Zen is launched three times with
 the named Firefox-compatible profiles. None of these startup applications has
 a persistent window rule, so windows and dialogs opened later stay on the
 currently active workspace. Persistent GlazeWM routing is reserved for games.
+
+The desktop startup helper then opens the configured Obsidian vault's daily
+note with `paneType=window` and uses Todoist's Windows Home-window shortcut.
+It moves only the newly created windows to `right-top`. Existing secondary
+windows there are reused when startup runs again. The Obsidian Daily Notes core
+plugin must be enabled; set the vault name in `startup-apps.json` if it changes.
 
 After startup placement and workspace-grid reconciliation finish, the same
 helper reruns workspace-to-monitor synchronization without invoking Zebar.

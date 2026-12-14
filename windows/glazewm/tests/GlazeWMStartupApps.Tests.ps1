@@ -10,11 +10,11 @@ Describe "GlazeWM startup applications" {
 
     ($names -join "|") | Should -Be (
       "Zen Browser (Personal)|Discord|Spotify|Todoist|Notion Calendar|" +
-      "Obsidian|Notion|Zen Browser (MadoriLABO)|Slack|" +
+      "Obsidian|Zen Browser (MadoriLABO)|Slack|" +
       "Zen Browser (University)|Zotero"
     )
     @($config.applications.processName | Sort-Object -Unique).Count |
-      Should -Be 9
+      Should -Be 8
   }
 
   It "validates config and skips applications that are already running" {
@@ -65,7 +65,6 @@ Describe "GlazeWM startup applications" {
       "Todoist" = "3"
       "Notion Calendar" = "3"
       "Obsidian" = "4"
-      "Notion" = "4"
       "Zen Browser (MadoriLABO)" = "7"
       "Slack" = "7"
       "Zen Browser (University)" = "9"

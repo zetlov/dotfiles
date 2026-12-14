@@ -4,6 +4,21 @@
   "workspacePlacementWaitSeconds": 60,
   "workspaceGridWaitSeconds": 60,
   "workspaceGrids": [],
+  "auxiliaryWindows": [
+    {
+      "name": "Obsidian Daily Note",
+      "kind": "obsidian-daily",
+      "processName": "Obsidian",
+      "vault": "zetbox",
+      "workspace": "right-top"
+    },
+    {
+      "name": "Todoist Home",
+      "kind": "todoist-home",
+      "processName": "Todoist",
+      "workspace": "right-top"
+    }
+  ],
   "applications": [
     {
       "name": "Zen Browser (Personal)",
@@ -44,12 +59,6 @@
       "name": "Obsidian",
       "processName": "Obsidian",
       "startAppName": "Obsidian",
-      "startupWorkspace": "4"
-    },
-    {
-      "name": "Notion",
-      "processName": "Notion",
-      "startAppName": "Notion",
       "startupWorkspace": "4"
     },
     {
