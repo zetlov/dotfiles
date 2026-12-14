@@ -28,13 +28,17 @@ fi
 
 declare -a local_sources=(
     "codex/config.toml"
+    "codex-work/config.toml"
     "claude/settings.json"
+    "claude-work/settings.json"
     "gitconfig.local"
     "atcoder-cli-nodejs/config.json"
 )
 declare -a local_targets=(
     ".codex/config.toml"
+    ".codex-work/config.toml"
     ".claude/settings.json"
+    ".claude-work/settings.json"
     ".gitconfig.local"
     ".config/atcoder-cli-nodejs/config.json"
 )

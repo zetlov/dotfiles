@@ -27,16 +27,22 @@ create_fixture() {
         "${repo}/stow/base/.config/herdr" \
         "${repo}/stow/desktop/.config/hypr" \
         "${repo}/stow/assistant/.claude" \
+        "${repo}/stow/assistant/.claude-work" \
         "${repo}/stow/assistant/.codex" \
+        "${repo}/stow/assistant/.codex-work" \
         "${repo}/stow/extra" \
         "${repo}/scripts" \
         "${home}/.claude" \
-        "${home}/.codex"
+        "${home}/.claude-work" \
+        "${home}/.codex" \
+        "${home}/.codex-work"
     printf 'base zsh\n' > "${repo}/stow/base/.zshrc"
     printf 'herdr\n' > "${repo}/stow/base/.config/herdr/config.toml"
     printf 'desktop\n' > "${repo}/stow/desktop/.config/hypr/hyprland.lua"
     printf 'claude\n' > "${repo}/stow/assistant/.claude/CLAUDE.md"
+    printf 'claude work\n' > "${repo}/stow/assistant/.claude-work/CLAUDE.md"
     printf 'codex\n' > "${repo}/stow/assistant/.codex/AGENTS.md"
+    printf 'codex work\n' > "${repo}/stow/assistant/.codex-work/AGENTS.md"
     printf 'extra\n' > "${repo}/stow/extra/.extra"
     printf 'operational\n' > "${repo}/scripts/not-a-dotfile"
     printf '%s\n' "${repo}" "${home}"
@@ -52,8 +58,10 @@ test_links_exact_package_set() {
     home=$(printf '%s\n' "${paths}" | sed -n '2p')
 
     printf 'local settings\n' > "${home}/.claude/settings.local.json"
-    printf 'session summary\n' > "${home}/.claude/session-summary.md"
+    printf 'local notes\n' > "${home}/.claude/local-notes.md"
     printf 'auth state\n' > "${home}/.codex/auth.json"
+    printf 'work credentials\n' > "${home}/.claude-work/.credentials.json"
+    printf 'work auth state\n' > "${home}/.codex-work/auth.json"
 
     HOME="${home}" DOTFILES_DIR="${repo}" "${STOW_SCRIPT}"
     HOME="${home}" DOTFILES_DIR="${repo}" "${STOW_SCRIPT}"
@@ -70,6 +78,14 @@ test_links_exact_package_set() {
         "$(readlink -f "${home}/.claude/CLAUDE.md")" \
         "${repo}/stow/assistant/.claude/CLAUDE.md" \
         "The assistant package should be linked"
+    assert_equal \
+        "$(readlink -f "${home}/.claude-work/CLAUDE.md")" \
+        "${repo}/stow/assistant/.claude-work/CLAUDE.md" \
+        "Work Claude instructions should be linked"
+    assert_equal \
+        "$(readlink -f "${home}/.codex-work/AGENTS.md")" \
+        "${repo}/stow/assistant/.codex-work/AGENTS.md" \
+        "Work Codex instructions should be linked"
     assert_equal \
         "$(test -e "${home}/scripts/not-a-dotfile" && printf present || printf absent)" \
         "absent" \
@@ -91,8 +107,16 @@ test_links_exact_package_set() {
         "directory" \
         ".codex should remain a real directory"
     assert_equal \
-        "$(cat "${home}/.claude/settings.local.json"; cat "${home}/.claude/session-summary.md"; cat "${home}/.codex/auth.json")" \
-        "$(printf 'local settings\nsession summary\nauth state')" \
+        "$(test -d "${home}/.claude-work" && ! test -L "${home}/.claude-work" && printf directory || printf invalid)" \
+        "directory" \
+        ".claude-work should remain a real directory"
+    assert_equal \
+        "$(test -d "${home}/.codex-work" && ! test -L "${home}/.codex-work" && printf directory || printf invalid)" \
+        "directory" \
+        ".codex-work should remain a real directory"
+    assert_equal \
+        "$(cat "${home}/.claude/settings.local.json"; cat "${home}/.claude/local-notes.md"; cat "${home}/.codex/auth.json"; cat "${home}/.claude-work/.credentials.json"; cat "${home}/.codex-work/auth.json")" \
+        "$(printf 'local settings\nlocal notes\nauth state\nwork credentials\nwork auth state')" \
         "Local assistant state should remain unchanged"
 }
 
@@ -462,7 +486,7 @@ test_rejects_duplicate_package_ownership() {
 
     assert_equal \
         "$(find "${home}" -mindepth 1 | awk 'END { print NR }')" \
-        "2" \
+        "4" \
         "Duplicate ownership should fail before changing the target home"
 }
 
@@ -523,7 +547,7 @@ test_rejects_root_equivalent_home_paths() {
 
     assert_equal \
         "$(find "${home}" -mindepth 1 | awk 'END { print NR }')" \
-        "2" \
+        "4" \
         "Rejected root-equivalent paths should not alter the fixture home"
 }
 

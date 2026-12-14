@@ -236,10 +236,35 @@ codex() {
 
 claude() {
     local _claude_path="$PATH"
+    local _claude_resume_id=""
+    local _claude_config_dir="${CLAUDE_CONFIG_DIR:-}"
     # Claude uses the same Windows PowerShell fallback for WSL image paste.
     if [[ -n "${WSL_INTEROP:-}" ]]; then
         _claude_path="$HOME/.local/libexec/codex-wsl:$_claude_path"
     fi
 
-    PATH="$_claude_path" command claude "$@"
+    case "${1:-}" in
+        --resume) _claude_resume_id="${2:-}" ;;
+        --resume=*) _claude_resume_id="${1#--resume=}" ;;
+    esac
+    if [[ "$_claude_resume_id" =~ '^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$' ]]; then
+        # Herdr resumes with only the session ID, so recover Claude's profile.
+        if [[ -n "$(find "$HOME/.claude-work/projects" -mindepth 2 -maxdepth 2 \
+            -type f -name "${_claude_resume_id}.jsonl" -print -quit 2>/dev/null)" ]]; then
+            _claude_config_dir="$HOME/.claude-work"
+        elif [[ -n "$(find "$HOME/.claude/projects" -mindepth 2 -maxdepth 2 \
+            -type f -name "${_claude_resume_id}.jsonl" -print -quit 2>/dev/null)" ]]; then
+            _claude_config_dir="$HOME/.claude"
+        fi
+    fi
+
+    if [[ -n "$_claude_config_dir" ]]; then
+        CLAUDE_CONFIG_DIR="$_claude_config_dir" PATH="$_claude_path" command claude "$@"
+    else
+        PATH="$_claude_path" command claude "$@"
+    fi
 }
+
+# Claude Code: keep scratch/temp files out of /tmp (tmpfs is RAM-backed on WSL)
+export CLAUDE_CODE_TMPDIR="$HOME/claude-tmp"
+[ -d "$CLAUDE_CODE_TMPDIR" ] || mkdir -p "$CLAUDE_CODE_TMPDIR"

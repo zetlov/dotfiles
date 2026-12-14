@@ -13,7 +13,8 @@ fi
 output_file=$(mktemp)
 fixture_root=$(mktemp -d)
 auth_fixture_root=$(mktemp -d)
-trap 'rm -f "${output_file}"; rm -rf "${fixture_root}" "${auth_fixture_root}"' EXIT
+work_fixture_root=$(mktemp -d)
+trap 'rm -f "${output_file}"; rm -rf "${fixture_root}" "${auth_fixture_root}" "${work_fixture_root}"' EXIT
 
 "${CHECK_SCRIPT}" >/dev/null
 
@@ -42,6 +43,38 @@ fi
 
 if ! rg -q 'Denied sensitive path' "${output_file}"; then
     echo "FAIL: credential-file failure should explain the public-data violation" >&2
+    exit 1
+fi
+
+mkdir -p "${work_fixture_root}/scripts/security" \
+    "${work_fixture_root}/stow/assistant/.claude-work" \
+    "${work_fixture_root}/stow/assistant/.codex-work"
+cp -- "${CHECK_SCRIPT}" "${work_fixture_root}/scripts/security/check-public-tree.sh"
+printf 'work instructions\n' >"${work_fixture_root}/stow/assistant/.claude-work/CLAUDE.md"
+printf 'work instructions\n' >"${work_fixture_root}/stow/assistant/.codex-work/AGENTS.md"
+"${work_fixture_root}/scripts/security/check-public-tree.sh" >/dev/null
+printf 'private\n' >"${work_fixture_root}/stow/assistant/.codex-work/auth.json"
+if "${work_fixture_root}/scripts/security/check-public-tree.sh" >"${output_file}" 2>&1; then
+    echo "FAIL: work-profile credentials should fail the public boundary check" >&2
+    exit 1
+fi
+rm "${work_fixture_root}/stow/assistant/.codex-work/auth.json"
+printf 'session state\n' >"${work_fixture_root}/stow/assistant/.claude-work/history.jsonl"
+if "${work_fixture_root}/scripts/security/check-public-tree.sh" >"${output_file}" 2>&1; then
+    echo "FAIL: work-profile state should fail the public boundary check" >&2
+    exit 1
+fi
+git -C "${work_fixture_root}" init -q
+git -C "${work_fixture_root}" add stow/assistant/.claude-work/history.jsonl
+git -C "${work_fixture_root}" -c user.name=Fixture \
+    -c user.email=fixture@example.invalid commit -qm 'test: add forbidden work state'
+rm "${work_fixture_root}/stow/assistant/.claude-work/history.jsonl"
+if "${work_fixture_root}/scripts/security/check-public-tree.sh" >"${output_file}" 2>&1; then
+    echo "FAIL: work-profile state in history should fail the public boundary check" >&2
+    exit 1
+fi
+if ! rg -q 'Denied sensitive path in Git history' "${output_file}"; then
+    echo "FAIL: work-profile history failure should explain the violation" >&2
     exit 1
 fi
 

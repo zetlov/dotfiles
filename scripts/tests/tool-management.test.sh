@@ -84,6 +84,12 @@ if ! rg -q '"\$\{mise_bin\}" exec -- herdr integration install codex' \
     exit 1
 fi
 
+if ! rg -q 'herdr integration install claude' "${DOTFILES_HELPER}" \
+    || ! rg -q 'CLAUDE_CONFIG_DIR="\$\{claude_config_dir\}"' "${DOTFILES_HELPER}"; then
+    echo "FAIL: full bootstrap should install Herdr Claude integration for each profile" >&2
+    exit 1
+fi
+
 if ! rg -q 'herdr plugin link' "${DOTFILES_HELPER}" \
     || ! rg -q 'scripts/herdr/numbered-workspaces' "${DOTFILES_HELPER}" \
     || ! rg -q -- '--enabled' "${DOTFILES_HELPER}"; then

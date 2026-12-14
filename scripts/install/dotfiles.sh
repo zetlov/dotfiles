@@ -63,6 +63,7 @@ install_mise_tools() {
 install_herdr_integration() {
     local dotfiles_dir="$1"
     local mise_bin="/usr/bin/mise"
+    local claude_config_dir
 
     if [ ! -x "${mise_bin}" ]; then
         echo "The OS-managed mise executable was not found: ${mise_bin}" >&2
@@ -77,6 +78,19 @@ install_herdr_integration() {
         echo "Herdr Codex integration installation failed." >&2
         return 1
     fi
+
+    for claude_config_dir in "${HOME}/.claude" "${HOME}/.claude-work"; do
+        [ -d "${claude_config_dir}" ] || continue
+        echo "Installing the Herdr Claude integration for ${claude_config_dir}..."
+        if ! (
+            cd "${dotfiles_dir}"
+            CLAUDE_CONFIG_DIR="${claude_config_dir}" \
+                "${mise_bin}" exec -- herdr integration install claude
+        ); then
+            echo "Herdr Claude integration installation failed for ${claude_config_dir}." >&2
+            return 1
+        fi
+    done
 
     echo "Linking the Herdr numbered-workspaces plugin..."
     if ! (

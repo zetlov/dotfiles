@@ -1,0 +1,1 @@
+../../../.codex/skills/obsidian-note/SKILL.md

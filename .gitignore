@@ -45,10 +45,13 @@
 **/.config/mozc/**
 **/.codex/auth.json
 **/.codex/config.toml
+**/.codex-work/auth.json
+**/.codex-work/config.toml
 **/.claude/settings.json
 **/.claude/settings.local.json
-**/.claude/session-summary.md
-**/.claude-work/**
+**/.claude-work/settings.json
+**/.claude-work/settings.local.json
+**/.claude-work/.credentials.json
 **/*.local.json
 **/*.pem
 **/*.key

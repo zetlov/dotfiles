@@ -96,7 +96,10 @@ stow/
 ```
 
 The wrapper always uses `--no-folding`, so directories such as `~/.config`,
-`~/.claude`, and `~/.codex` remain real directories.
+`~/.claude`, `~/.claude-work`, `~/.codex`, and `~/.codex-work` remain real
+directories. The assistant package links reusable instructions, agents, rules,
+scripts, and skills for both assistant profiles. Work-profile credentials,
+sessions, caches, and history stay local.
 
 The `desktop` Stow profile links `base`, `desktop`, and `assistant`; the `wsl`
 profile links only `base` and `assistant`. A full bootstrap selects the profile
@@ -121,6 +124,9 @@ Machine-specific and mutable files are copied once from `examples/local/` and
 are not managed by Stow:
 
 - `~/.codex/config.toml`
+- `~/.codex-work/config.toml`
+- `~/.claude/settings.json`
+- `~/.claude-work/settings.json`
 - `~/.gitconfig.local`
 - `~/.config/hypr/settings.local.lua`
 - `~/.config/atcoder-cli-nodejs/config.json`
@@ -193,6 +199,12 @@ than `conf.d`, so avoid redefining shared tools there unless an override is
 intentional.
 
 ### Herdr task worktrees
+
+Full bootstrap installs Herdr's Claude integration for both `~/.claude` and
+`~/.claude-work` when those directories exist. After a server restart, the
+`claude` shell function uses the saved session ID to select the matching Claude
+profile before resuming it. Existing panes need to start a new Claude session
+after integration installation so Herdr can save a session reference.
 
 `hwork` creates a Herdr-managed Git worktree, links local project files into
 it, and starts either Codex or Claude in the new workspace. Initialize each

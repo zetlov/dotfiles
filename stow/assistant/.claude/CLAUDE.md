@@ -22,8 +22,3 @@ Detailed rules in `~/.claude/rules/` (auto-loaded): coding-style, testing, git-w
 - Personal debugging notes, preferences, temporary context → auto memory.
 - Team/project knowledge (architecture decisions, API changes, runbooks) → the project's existing docs structure; don't duplicate knowledge the current task already documents.
 - No obvious doc location → ask before creating a new top-level doc.
-
-## Session Continuity
-- On session start, if `.claude/session-summary.md` exists, read it to restore context.
-- When pausing or ending a session, run `/save`; if forgotten, the Stop hook auto-generates a minimal summary.
-- **Compaction checkpoints**: at every task boundary (subtask done, PR merged, report delivered, batch item finished) persist state (roadmap / session summary), then run `touch .claude/compact-ok`. Auto-compact is hook-gated on this flag being <30 min old; if a compaction attempt is deferred with instructions to checkpoint, do it immediately.

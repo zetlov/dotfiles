@@ -21,7 +21,9 @@ mkdir -p "${wsl_home}"
 HOME="${wsl_home}" "${INIT_SCRIPT}" --profile=wsl
 for expected in \
     .codex/config.toml \
+    .codex-work/config.toml \
     .claude/settings.json \
+    .claude-work/settings.json \
     .gitconfig.local \
     .config/atcoder-cli-nodejs/config.json; do
     if [ ! -f "${wsl_home}/${expected}" ]; then
@@ -57,7 +59,9 @@ fi
 HOME="${test_home}" "${INIT_SCRIPT}"
 for expected in \
     .codex/config.toml \
+    .codex-work/config.toml \
     .claude/settings.json \
+    .claude-work/settings.json \
     .gitconfig.local \
     .config/hypr/settings.local.lua \
     .config/atcoder-cli-nodejs/config.json \
@@ -73,7 +77,7 @@ for expected in \
     fi
 done
 
-for hook in PreToolUse PostToolUse PreCompact Stop SessionStart; do
+for hook in PreToolUse PostToolUse Stop; do
     if ! jq -e --arg hook "${hook}" '.hooks[$hook] | length > 0' \
         "${test_home}/.claude/settings.json" >/dev/null; then
         echo "FAIL: initialized Claude settings should register ${hook}" >&2
@@ -84,13 +88,18 @@ if jq -e '.hooks.PostCompact' "${test_home}/.claude/settings.json" >/dev/null; t
     echo "FAIL: PostCompact must not return unsupported context output" >&2
     exit 1
 fi
-if ! jq -e '
-    .hooks.SessionStart[]
-    | select(.matcher == "compact")
-    | .hooks[]
-    | select(.command == "bash ~/.claude/scripts/compact-session-anchor.sh")
+if jq -e '
+    [.hooks[][]?.hooks[]?.command]
+    | any(test("session-summary|auto-save-session|load-session-summary|compact-session-anchor|pre-compact-gate"))
 ' "${test_home}/.claude/settings.json" >/dev/null; then
-    echo "FAIL: compaction re-anchor should run from SessionStart(compact)" >&2
+    echo "FAIL: initialized Claude settings must not register session-summary hooks" >&2
+    exit 1
+fi
+if ! jq -e '
+    [.hooks[][]?.hooks[]?.command]
+    | length > 0 and all(startswith("bash ~/.claude-work/scripts/"))
+' "${test_home}/.claude-work/settings.json" >/dev/null; then
+    echo "FAIL: initialized work Claude hooks should use work-profile scripts" >&2
     exit 1
 fi
 
@@ -109,6 +118,8 @@ if grep -Eqi '@(gmail|outlook|hotmail|icloud|yahoo)\.' "${git_config}"; then
 fi
 
 printf 'keep me\n' > "${test_home}/.codex/config.toml"
+printf 'keep work config\n' > "${test_home}/.codex-work/config.toml"
+printf 'keep work settings\n' > "${test_home}/.claude-work/settings.json"
 cat > "${test_home}/.gitconfig.local" <<'EOF'
 [user]
 	name = Local Override
@@ -117,6 +128,11 @@ EOF
 HOME="${test_home}" "${INIT_SCRIPT}"
 if [ "$(cat "${test_home}/.codex/config.toml")" != "keep me" ]; then
     echo "FAIL: existing local configuration must not be overwritten" >&2
+    exit 1
+fi
+if [ "$(cat "${test_home}/.codex-work/config.toml")" != "keep work config" ] || \
+    [ "$(cat "${test_home}/.claude-work/settings.json")" != "keep work settings" ]; then
+    echo "FAIL: existing work-profile configuration must not be overwritten" >&2
     exit 1
 fi
 if [ "$(git config --file "${git_config}" user.name)" != "Local Override" ] || \
