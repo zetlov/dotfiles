@@ -45,14 +45,30 @@ return {
         commented = true,
       })
 
-      -- mason-nvim-dap
-      -- ここで指定するのは「dapのアダプタ名」（例: python, delve）で、masonのパッケージ名じゃない点に注意
-      -- （python <-> debugpy みたいに変換してくれる）:contentReference[oaicite:3]{index=3}
+      local function python_path()
+        local venv = vim.env.VIRTUAL_ENV or vim.env.CONDA_PREFIX
+        if venv and venv ~= "" then
+          local executable = vim.fn.has("win32") == 1 and "Scripts/python.exe" or "bin/python"
+          return venv .. "/" .. executable
+        end
+        local python = vim.fn.exepath("python3")
+        if python == "" then
+          python = vim.fn.exepath("python")
+        end
+        assert(python ~= "", "Python interpreter not found in PATH")
+        return python
+      end
+
       require("mason-nvim-dap").setup({
-        ensure_installed = {
-          "python",
+        ensure_installed = { "python" },
+        handlers = {
+          python = function(config)
+            for _, configuration in ipairs(config.configurations or {}) do
+              configuration.pythonPath = python_path
+            end
+            require("mason-nvim-dap").default_setup(config)
+          end,
         },
-        handlers = {}, -- 何も書かなければプリセットで自動セットアップ :contentReference[oaicite:4]{index=4}
       })
 
       dap.adapters.gdb = {

@@ -9,12 +9,12 @@ return {
       "nvim-treesitter/nvim-treesitter",
       "nvim-neotest/neotest-python",
     },
-    opts = {
-      adapters = {
-        ["neotest-python"] = {
-          runner = "pytest",
+    opts = function()
+      return {
+        adapters = {
+          require("neotest-python")({ runner = "pytest" }),
         },
-      },
-    },
+      }
+    end,
   },
 }
