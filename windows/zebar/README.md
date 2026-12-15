@@ -56,7 +56,10 @@ during an otherwise normal restart. If port 6124 is already orphaned, monitor
 sync keeps an existing reserved bar running and refuses a new start with an
 explicit sign-out or reboot requirement. If the bar remains healthy but Windows
 loses its work-area reservation, monitor sync refreshes `ABM_QUERYPOS` and
-`ABM_SETPOS` against the existing widget window instead of restarting Zebar.
+`ABM_SETPOS` against the existing widget window. The GlazeWM auto-tiling
+helper also checks the desktop reservation on startup and on monitor or
+window events, and repairs a lost reservation when the existing bar still
+matches the primary display.
 The installer writes `zpack.json` as UTF-8 without a BOM; Zebar may fail to
 discover a pack whose JSON starts with a BOM. A visible widget and its asset
 server can belong to separate Zebar processes, so runtime validation checks

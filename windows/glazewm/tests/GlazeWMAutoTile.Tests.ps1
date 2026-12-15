@@ -37,6 +37,28 @@ Describe "GlazeWM automatic tiling" {
     }
   }
 
+  It "checks the Zebar reservation on subscription startup and monitor changes" {
+    $cli = Join-Path $TestDrive "subscription.ps1"
+    @'
+if ($args[0] -ne "sub" -or $args -notcontains "monitor_updated") {
+  throw "Missing monitor subscription"
+}
+'{"data":{"eventType":"monitor_updated"}}'
+'{"data":{"eventType":"application_exiting"}}'
+'@ | Set-Content -LiteralPath $cli
+
+    InModuleScope GlazeWMAutoTile -Parameters @{ Cli = $cli } {
+      Mock Update-GlazeZebarReservation {}
+      Mock Invoke-GlazeGameWorkspaceReconcile {}
+      Mock Start-Sleep { throw "Unexpected subscription restart" }
+
+      Start-GlazeAutoTile -GlazeWMPath $Cli
+
+      Should -Invoke Update-GlazeZebarReservation -Exactly -Times 2
+      Should -Invoke Invoke-GlazeGameWorkspaceReconcile -Exactly -Times 1
+    }
+  }
+
   It "uses the horizontal direction for a wider focused window" {
     Get-GlazeTilingDirection -Width 900 -Height 600 |
       Should -Be "horizontal"

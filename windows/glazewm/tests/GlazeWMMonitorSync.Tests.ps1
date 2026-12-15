@@ -730,6 +730,71 @@ if ($Arguments -join " " -eq "command wm-reload-config") {
     Should -Invoke Start-Process -ModuleName GlazeWMMonitorSync -Times 0
   }
 
+  It "repairs the visible desktop bar when its reserved area is missing" {
+    InModuleScope GlazeWMMonitorSync {
+      $reservation = @{ Top = 0 }
+      Mock Get-PrimaryReservedTop { $reservation.Top }
+      Mock Get-Process {
+        [pscustomobject]@{
+          Responding = $true
+          MainWindowTitle = "Zebar - zetshell / bar"
+          MainWindowHandle = [IntPtr]12345
+        }
+      }
+      Mock Test-ZebarWindowAlignedWithPrimary { $true }
+      Mock Invoke-ZebarAppBarPositionRefresh { $reservation.Top = 42 }
+      Mock Start-Process { throw "Unexpected process launch" }
+
+      Repair-GlazeZebarReservation
+
+      Should -Invoke Invoke-ZebarAppBarPositionRefresh -Exactly -Times 1 `
+        -ParameterFilter {
+          $Bar.MainWindowHandle -eq [IntPtr]12345 -and $ExpectedReservedTop -eq 42
+        }
+      Should -Invoke Start-Process -Exactly -Times 0
+      Should -Invoke Get-PrimaryReservedTop -Exactly -Times 2
+    }
+  }
+
+  It "leaves a sufficient reservation alone" {
+    InModuleScope GlazeWMMonitorSync {
+      Mock Get-PrimaryReservedTop { 42 }
+      Mock Get-Process {}
+      Mock Invoke-ZebarAppBarPositionRefresh {}
+
+      Repair-GlazeZebarReservation
+
+      Should -Invoke Get-Process -Exactly -Times 0
+      Should -Invoke Invoke-ZebarAppBarPositionRefresh -Exactly -Times 0
+    }
+  }
+
+  It "leaves a Surface widget or a misaligned desktop bar alone" {
+    InModuleScope GlazeWMMonitorSync {
+      Mock Get-PrimaryReservedTop { 0 }
+      Mock Get-Process {
+        [pscustomobject]@{
+          Responding = $true
+          MainWindowTitle = "Zebar - zetshell / surface-bar"
+          MainWindowHandle = [IntPtr]12345
+        }
+        [pscustomobject]@{
+          Responding = $true
+          MainWindowTitle = "Zebar - zetshell / bar"
+          MainWindowHandle = [IntPtr]23456
+        }
+      }
+      Mock Test-ZebarWindowAlignedWithPrimary { $false }
+      Mock Invoke-ZebarAppBarPositionRefresh {}
+
+      Repair-GlazeZebarReservation
+
+      Should -Invoke Test-ZebarWindowAlignedWithPrimary -Exactly -Times 1 `
+        -ParameterFilter { $Bar.MainWindowHandle -eq [IntPtr]23456 }
+      Should -Invoke Invoke-ZebarAppBarPositionRefresh -Exactly -Times 0
+    }
+  }
+
   It "repairs a lost AppBar reservation without relaunching the widget" {
     $global:GlazeTestAppBarRefreshed = $false
     $barProcess = [pscustomobject]@{

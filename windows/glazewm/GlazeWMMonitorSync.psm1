@@ -934,6 +934,31 @@ function Invoke-ZebarAppBarPositionRefresh {
   }
 }
 
+function Repair-GlazeZebarReservation {
+  [CmdletBinding()]
+  param([ValidateRange(1, 200)][int]$ExpectedReservedTop = 42)
+
+  if ((Get-PrimaryReservedTop) -ge $ExpectedReservedTop) { return }
+
+  $bar = Get-Process -Name "zebar" -ErrorAction SilentlyContinue |
+    Where-Object {
+      $_.Responding -and
+      $_.MainWindowHandle -ne [IntPtr]::Zero -and
+      $_.MainWindowTitle -eq "Zebar - zetshell / bar"
+    } |
+    Select-Object -First 1
+  if (
+    $null -ne $bar -and
+    (Test-ZebarWindowAlignedWithPrimary -Bar $bar -ExpectedHeight $ExpectedReservedTop)
+  ) {
+    Invoke-ZebarAppBarPositionRefresh -Bar $bar -ExpectedReservedTop $ExpectedReservedTop |
+      Out-Null
+    if ((Get-PrimaryReservedTop) -lt $ExpectedReservedTop) {
+      throw "Windows did not restore the Zebar work-area reservation."
+    }
+  }
+}
+
 function Assert-ZebarAssetServerHealthy {
   param(
     [object]$Listener,
@@ -1178,6 +1203,7 @@ Export-ModuleMember -Function @(
   "Set-GlazeWorkspaceBindingsForProfile",
   "Invoke-GlazeWorkspaceMonitorSync",
   "Invoke-ZebarAppBarPositionRefresh",
+  "Repair-GlazeZebarReservation",
   "Ensure-GlazeZebar",
   "Invoke-GlazeMonitorProfileRefresh"
 )

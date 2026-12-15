@@ -826,6 +826,14 @@ function Invoke-GlazeGameWorkspaceReconcile {
   }
 }
 
+function Update-GlazeZebarReservation {
+  try {
+    Repair-GlazeZebarReservation
+  } catch {
+    Write-Warning "Zebar work-area repair failed: $($_.Exception.Message)"
+  }
+}
+
 function Start-GlazeAutoTile {
   [CmdletBinding()]
   param(
@@ -843,9 +851,13 @@ function Start-GlazeAutoTile {
     throw "GlazeWM executable not found: $GlazeWMPath"
   }
 
+  Import-Module (Join-Path $PSScriptRoot "GlazeWMMonitorSync.psm1") -DisableNameChecking
+  $monitorEvents = @("monitor_added", "monitor_updated", "monitor_removed")
+
   while ($true) {
     $applicationExiting = $false
 
+    Update-GlazeZebarReservation
     try {
       Invoke-GlazeGameWorkspaceReconcile `
         -GlazeWMPath $GlazeWMPath `
@@ -856,6 +868,7 @@ function Start-GlazeAutoTile {
         focused_container_moved `
         window_managed `
         workspace_updated `
+        @monitorEvents `
         application_exiting 2>$null |
         ForEach-Object {
           $line = [string]$_
@@ -866,17 +879,23 @@ function Start-GlazeAutoTile {
           try {
             $message = $line | ConvertFrom-Json -ErrorAction Stop
             if (
-              $message.PSObject.Properties.Name -contains "data" -and
-              $null -ne $message.data -and
-              $message.data.PSObject.Properties.Name -contains "eventType" -and
-              $message.data.eventType -eq "application_exiting"
+              $message.PSObject.Properties.Name -notcontains "data" -or
+              $null -eq $message.data -or
+              $message.data.PSObject.Properties.Name -notcontains "eventType"
             ) {
-              $applicationExiting = $true
               return
             }
           } catch {
             return
           }
+
+          $eventType = $message.data.eventType
+          if ($eventType -eq "application_exiting") {
+            $applicationExiting = $true
+            return
+          }
+          Update-GlazeZebarReservation
+          if ($eventType -in $monitorEvents) { return }
 
           try {
             Invoke-GlazeGameWorkspaceReconcile `
