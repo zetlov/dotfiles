@@ -93,3 +93,9 @@ in its `internal-monitor` preset. Desktop remains the default and installs the
 existing `bar` widget with the `primary-monitor` preset. The installer returns
 the selected `WidgetName` and `PresetName` so its caller can start exactly one
 widget without duplicating profile-specific startup logic.
+
+The Surface GlazeWM configuration also starts this preset at login, so the
+bar returns after signing out or rebooting without rerunning the installer.
+The startup command resolves `zebar.exe` through PATH, as in GlazeWM's official
+sample configuration. Avoid a quoted executable path here: GlazeWM can reject
+Windows paths containing spaces and backslashes before launching Zebar.

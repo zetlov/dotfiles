@@ -1,5 +1,6 @@
 general:
   startup_commands:
+    - 'shell-exec --hide-window zebar.exe start-widget-preset --pack zetshell --widget-name surface-bar --preset internal-monitor'
     - 'shell-exec --hide-window powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%LOCALAPPDATA%\dotfiles\glazewm\autotile.ps1"'
     - 'shell-exec --hide-window powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%LOCALAPPDATA%\dotfiles\glazewm\Watch-GlazeSurfaceDisplay.ps1"'
   shutdown_commands: []

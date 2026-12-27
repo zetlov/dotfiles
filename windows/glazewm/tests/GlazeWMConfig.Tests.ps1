@@ -43,6 +43,14 @@ Describe "GlazeWM managed configuration" {
     )
   }
 
+  It "starts the managed Surface bar when GlazeWM starts after login" {
+    $config = Get-Content -LiteralPath $surfaceConfigPath -Raw
+    $startup = ($config -split '  shutdown_commands:')[0]
+    $startup | Should -Match ([regex]::Escape(
+      'shell-exec --hide-window zebar.exe start-widget-preset --pack zetshell --widget-name surface-bar --preset internal-monitor'
+    ))
+  }
+
   It "synchronizes Surface displays immediately and restores an old watcher on rollback" {
     $script = Get-Content -LiteralPath $startPath -Raw
 
