@@ -294,8 +294,7 @@ Describe "GlazeWM managed configuration" {
     }
   }
 
-  It "routes the configured game processes to floating workspace eleven" {
-    $config = Get-Content -LiteralPath $configPath -Raw
+  It "routes the configured game processes to floating workspace twelve in both profiles" {
     # Input remapping exceptions do not define workspace placement.
     $routedGames = @(
       "StreetFighter6",
@@ -311,16 +310,22 @@ Describe "GlazeWM managed configuration" {
       "EscapeFromTarkov_BE"
     )
     $ruleHeader = [regex]::Escape(
-      "  - commands: ['move --workspace 11', 'set-floating --centered=false']"
+      "  - commands: ['move --workspace 12', 'set-floating --centered=false']"
     )
-    $rule = [regex]::Match(
-      $config, "(?ms)^${ruleHeader}\r?\n.*?(?=^  - commands:|\z)"
-    ).Value
-    $rule | Should -Not -BeNullOrEmpty
-    foreach ($processName in $routedGames) {
-      $rule | Should -Match ([regex]::Escape(
-        "window_process: { equals: '$processName' }"
+    foreach ($path in @($configPath, $surfaceConfigPath)) {
+      $config = Get-Content -LiteralPath $path -Raw
+      $rule = [regex]::Match(
+        $config, "(?ms)^${ruleHeader}\r?\n.*?(?=^  - commands:|\z)"
+      ).Value
+      $rule | Should -Not -BeNullOrEmpty
+      $config | Should -Not -Match ([regex]::Escape(
+        "move --workspace 11', 'set-floating --centered=false"
       ))
+      foreach ($processName in $routedGames) {
+        $rule | Should -Match ([regex]::Escape(
+          "window_process: { equals: '$processName' }"
+        ))
+      }
     }
   }
 

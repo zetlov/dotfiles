@@ -84,7 +84,7 @@ workspaces:
     keep_alive: false
 
 window_rules:
-  - commands: ['move --workspace 11', 'set-floating --centered=false']
+  - commands: ['move --workspace 12', 'set-floating --centered=false']
     match:
       - window_process: { equals: 'StreetFighter6' }
       - window_process: { equals: 'FactoryGameSteam' }

@@ -88,7 +88,7 @@ before replacement. GlazeWM may show a UAC prompt when it starts.
 The managed configuration keeps the Komorebi-era 8 px inner gaps, 10 px outer
 gaps, Catppuccin borders, opaque windows, keyboard focus, twelve primary
 workspaces, and auxiliary `left`, `right-top`, and `right-bottom` workspaces. Registered games are
-moved to workspace 11 and made non-centered floating windows.
+moved to workspace 12 and made non-centered floating windows.
 
 ## Automatic layout
 
@@ -100,7 +100,7 @@ the important dwindle sequence: a tall tile splits top/bottom, then the wide
 bottom tile splits left/right. Closing a window may temporarily leave a
 single-child split; restarting GlazeWM rebuilds a clean tree.
 
-The same helper reconciles every tiling window in workspace 11 to
+The same helper reconciles every tiling window in workspace 12 to
 non-centered floating. This includes unfocused windows and windows that were
 already present when the helper started. Fullscreen and already-floating
 windows are left unchanged.
@@ -158,7 +158,7 @@ Replacing a widget pack while Zebar is running likewise requires the explicit
   Home window
 - Workspace 7: Zen Browser (MadoriLABO profile) and Slack
 - Workspace 9: Zen Browser (University profile) and Zotero
-- Workspace 11: registered games, floating and not centered
+- Workspace 12: registered games, floating and not centered
 
 The startup helper launches only missing applications and places each listed
 application on its corresponding workspace. Zen is launched three times with

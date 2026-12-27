@@ -48,6 +48,7 @@ if ($args[0] -ne "sub" -or $args -notcontains "monitor_updated") {
 '@ | Set-Content -LiteralPath $cli
 
     InModuleScope GlazeWMAutoTile -Parameters @{ Cli = $cli } {
+      Mock Import-Module {} -ParameterFilter { $Name -like "*GlazeWMMonitorSync.psm1" }
       Mock Update-GlazeZebarReservation {}
       Mock Invoke-GlazeGameWorkspaceReconcile {}
       Mock Start-Sleep { throw "Unexpected subscription restart" }
@@ -213,7 +214,7 @@ if ($args[0] -ne "sub" -or $args -notcontains "monitor_updated") {
       Should -Be "11"
   }
 
-  It "floats tiling windows on the managed game workspaces" {
+  It "floats tiling windows only on the default game workspace" {
     $window = [pscustomobject]@{
       type = "window"
       id = "game-window"
@@ -222,8 +223,7 @@ if ($args[0] -ne "sub" -or $args -notcontains "monitor_updated") {
 
     Test-GlazeWindowRequiresGameFloating `
       -Window $window `
-      -WorkspaceName "11" `
-      -GameWorkspaceNames @("11") |
+      -WorkspaceName "12" |
       Should -Be $true
   }
 
@@ -241,13 +241,11 @@ if ($args[0] -ne "sub" -or $args -notcontains "monitor_updated") {
 
     Test-GlazeWindowRequiresGameFloating `
       -Window $floating `
-      -WorkspaceName "11" `
-      -GameWorkspaceNames @("11") |
+      -WorkspaceName "12" |
       Should -Be $false
     Test-GlazeWindowRequiresGameFloating `
       -Window $tiling `
-      -WorkspaceName "4" `
-      -GameWorkspaceNames @("11") |
+      -WorkspaceName "11" |
       Should -Be $false
   }
 
@@ -255,7 +253,7 @@ if ($args[0] -ne "sub" -or $args -notcontains "monitor_updated") {
     $workspaces = @(
       [pscustomobject]@{
         type = "workspace"
-        name = "11"
+        name = "12"
         children = @(
           [pscustomobject]@{
             type = "split"
@@ -280,7 +278,7 @@ if ($args[0] -ne "sub" -or $args -notcontains "monitor_updated") {
       },
       [pscustomobject]@{
         type = "workspace"
-        name = "4"
+        name = "11"
         children = @(
           [pscustomobject]@{
             type = "window"
@@ -294,8 +292,7 @@ if ($args[0] -ne "sub" -or $args -notcontains "monitor_updated") {
 
     $windows = @(
       Get-GlazeGameWorkspaceTilingWindows `
-        -Workspaces $workspaces `
-        -GameWorkspaceNames @("11")
+        -Workspaces $workspaces
     )
 
     $windows.Count | Should -Be 1
@@ -308,11 +305,14 @@ if ($args[0] -ne "sub" -or $args -notcontains "monitor_updated") {
     $module | Should -Match '(?s)try \{\r?\n\s+Invoke-GlazeGameWorkspaceReconcile.+?& \$GlazeWMPath sub -e'
   }
 
-  It "defaults to workspace eleven as the only game workspace" {
+  It "defaults to workspace twelve as the only game workspace" {
     $module = Get-Content -LiteralPath $modulePath -Raw
 
-    $module | Should -Match '\[string\[\]\]\$GameWorkspaceNames = @\("11"\)'
-    $module | Should -Not -Match '@\("11", "12"\)'
+    $parameters = [regex]::Matches(
+      $module, '\[string\[\]\]\$GameWorkspaceNames = ([^\r\n]+)'
+    )
+    $parameters.Count | Should -Be 4
+    $parameters | ForEach-Object { $_.Groups[1].Value | Should -Be '@("12")' }
   }
 
   It "moves every matching startup window to the requested workspace" {

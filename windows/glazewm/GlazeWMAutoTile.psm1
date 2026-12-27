@@ -193,7 +193,7 @@ function Test-GlazeWindowRequiresGameFloating {
     [AllowEmptyString()]
     [string]$WorkspaceName = "",
 
-    [string[]]$GameWorkspaceNames = @("11")
+    [string[]]$GameWorkspaceNames = @("12")
   )
 
   return (
@@ -247,7 +247,7 @@ function Get-GlazeGameWorkspaceTilingWindows {
     [AllowEmptyCollection()]
     [object[]]$Workspaces,
 
-    [string[]]$GameWorkspaceNames = @("11")
+    [string[]]$GameWorkspaceNames = @("12")
   )
 
   foreach ($workspace in $Workspaces) {
@@ -794,7 +794,7 @@ function Invoke-GlazeGameWorkspaceReconcile {
     [Parameter(Mandatory = $true)]
     [string]$GlazeWMPath,
 
-    [string[]]$GameWorkspaceNames = @("11")
+    [string[]]$GameWorkspaceNames = @("12")
   )
 
   $response = & $GlazeWMPath query workspaces 2>$null |
@@ -844,7 +844,7 @@ function Start-GlazeAutoTile {
     [ValidateRange(1, 30)]
     [int]$ReconnectDelaySeconds = 2,
 
-    [string[]]$GameWorkspaceNames = @("11")
+    [string[]]$GameWorkspaceNames = @("12")
   )
 
   if (-not (Test-Path -LiteralPath $GlazeWMPath -PathType Leaf)) {
