@@ -193,68 +193,47 @@ function Get-GlazeWorkspaceMonitorMovePlan {
 function Get-GlazeWorkspaceBindingPlan {
   [CmdletBinding()]
   param(
-    [Parameter(Mandatory = $true)]
-    [ValidateSet("all", "left-center", "right-only")]
-    [string]$ProfileName,
-
-    [Parameter(Mandatory = $true)]
-    [ValidateNotNullOrEmpty()]
-    [object[]]$Monitors
+    [Parameter(Mandatory = $true)][object[]]$TargetDisplays,
+    [Parameter(Mandatory = $true)][object[]]$Monitors
   )
 
-  $monitorCount = @($Monitors).Count
-  if ($monitorCount -gt 3) {
-    throw "GlazeWM reported more monitors than the managed profile supports."
-  }
-
-  $primaryIndex = switch ($ProfileName) {
-    "all" {
-      if ($monitorCount -ge 2) { 1 } else { 0 }
-      break
-    }
-    "left-center" {
-      if ($monitorCount -eq 1) {
-        throw (
-          "The center display is not currently active. Switch to the all " +
-          "profile before selecting left-center."
-        )
+  $ordered = @($Monitors | Sort-Object `
+    @{ Expression = { (Get-GlazeContainerBounds $_).X } }, `
+    @{ Expression = { (Get-GlazeContainerBounds $_).Y } })
+  $indicesByRole = @{}
+  foreach ($target in $TargetDisplays) {
+    $matches = @(for ($index = 0; $index -lt $ordered.Count; $index++) {
+      $bounds = Get-GlazeContainerBounds $ordered[$index]
+      if ($bounds.X -eq $target.X -and $bounds.Y -eq $target.Y) {
+        $index
       }
-      if ($monitorCount -ge 2) { 1 } else { 0 }
-      break
+    })
+    if ($matches.Count -ne 1) {
+      throw "GlazeWM could not identify exactly one active display for $($target.Role)."
     }
-    "right-only" {
-      if ($monitorCount -eq 2) {
-        throw (
-          "The right display is not currently active. Switch to the all " +
-          "profile before selecting right-only."
-        )
-      }
-      if ($monitorCount -eq 3) { 2 } else { 0 }
-      break
-    }
+    $indicesByRole[$target.Role] = $matches[0]
   }
-  $leftIndex = if ($ProfileName -ne "right-only" -and $monitorCount -ge 2) {
-    0
-  } else {
-    $primaryIndex
+  $primary = @($TargetDisplays | Where-Object Primary)
+  if ($primary.Count -ne 1) {
+    throw "The monitor profile must have exactly one primary display."
   }
-  $rightTopIndex = if ($ProfileName -eq "all" -and $monitorCount -eq 3) {
-    2
-  } else {
-    $primaryIndex
+  $primaryIndex = $indicesByRole[$primary[0].Role]
+  $namedIndices = @{
+    left = $indicesByRole["left"]
+    "right-top" = $indicesByRole["right-top"]
+    "right-bottom" = $indicesByRole["right-bottom"]
+  }
+  if ($indicesByRole.ContainsKey("right")) {
+    $namedIndices["right-top"] = $indicesByRole["right"]
   }
 
   foreach ($name in @((1..12 | ForEach-Object { [string]$_ }) +
     @("left", "right-top", "right-bottom"))) {
-    $targetIndex = switch ($name) {
-      "left" { $leftIndex; break }
-      "right-top" { $rightTopIndex; break }
-      default { $primaryIndex }
+    $index = $namedIndices[$name]
+    if ($null -eq $index) {
+      $index = $primaryIndex
     }
-    [pscustomobject]@{
-      WorkspaceName = $name
-      MonitorIndex = $targetIndex
-    }
+    [pscustomobject]@{ WorkspaceName = $name; MonitorIndex = $index }
   }
 }
 
@@ -540,9 +519,7 @@ function Set-GlazeWorkspaceBindingsForProfile {
   [CmdletBinding()]
   param(
     [Parameter(Mandatory = $true)][string]$GlazeWMPath,
-    [Parameter(Mandatory = $true)]
-    [ValidateSet("all", "left-center", "right-only")]
-    [string]$ProfileName,
+    [Parameter(Mandatory = $true)][object[]]$TargetDisplays,
     [object[]]$Monitors = @()
   )
 
@@ -552,7 +529,7 @@ function Set-GlazeWorkspaceBindingsForProfile {
     @(Get-GlazeMonitors -GlazeWMPath $GlazeWMPath)
   }
   $plan = @(Get-GlazeWorkspaceBindingPlan `
-    -ProfileName $ProfileName `
+    -TargetDisplays $TargetDisplays `
     -Monitors $currentMonitors)
   foreach ($binding in $plan) {
     Invoke-GlazeCliCommand -GlazeWMPath $GlazeWMPath -Arguments @(

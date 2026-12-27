@@ -177,18 +177,21 @@ Describe "GlazeWM managed configuration" {
     $config = Get-Content -LiteralPath $configPath -Raw
 
     foreach ($profile in @(
-      @{ Name = "all"; Binding = "shift+f16" },
-      @{ Name = "left-center"; Binding = "shift+f17" },
-      @{ Name = "right-only"; Binding = "shift+f18" }
+      @{ Arguments = "-Name all"; Binding = "shift+f16" },
+      @{ Arguments = "-Name left-center"; Binding = "shift+f17" },
+      @{ Arguments = "-SingleDisplay"; Binding = "shift+f18" },
+      @{ Arguments = "-Name left-only"; Binding = "shift+f19" }
     )) {
       $command = (
         "shell-exec --hide-window powershell.exe -NoProfile " +
         "-NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden " +
         "-File `"%LOCALAPPDATA%\dotfiles\monitor-profiles\" +
-        "Switch-MonitorProfile.ps1`" -Name $($profile.Name)"
+        "Switch-MonitorProfile.ps1`" $($profile.Arguments)"
       )
-      $config | Should -Match ([regex]::Escape("'$command'"))
-      $config | Should -Match ([regex]::Escape("'$($profile.Binding)'"))
+      $config | Should -Match (
+        [regex]::Escape("  - commands: ['$command']") + "\r?\n" +
+        [regex]::Escape("    bindings: ['$($profile.Binding)']")
+      )
     }
   }
 

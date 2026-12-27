@@ -1,26 +1,6 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-function Test-GlazeMonitorExpansion {
-  [CmdletBinding()]
-  param(
-    [Parameter(Mandatory = $true)]
-    [ValidateRange(1, 3)]
-    [int]$CurrentMonitorCount,
-
-    [Parameter(Mandatory = $true)]
-    [ValidateSet("all", "left-center", "right-only")]
-    [string]$ProfileName
-  )
-
-  $targetCount = switch ($ProfileName) {
-    "all" { 3; break }
-    "left-center" { 2; break }
-    "right-only" { 1; break }
-  }
-  return $CurrentMonitorCount -eq 1 -and $targetCount -gt 1
-}
-
 function Get-GlazeWorkspacesInTree {
   param([Parameter(Mandatory = $true)][object]$Container)
 
@@ -590,12 +570,12 @@ function Start-GlazeManagerSafely {
         [EnvironmentVariableTarget]::Process
       )
     }
-    Start-Process `
+    $process = Start-Process `
       -FilePath $ManagerPath `
       -ArgumentList @("start", "--config=`"$ConfigPath`"") `
-      -WindowStyle Hidden |
-      Out-Null
+      -PassThru
     $managerStarted = $true
+    return [pscustomobject]@{ Process = $process; MarkerPath = $markerPath }
   } finally {
     [Environment]::SetEnvironmentVariable(
       $variableName,
@@ -614,18 +594,74 @@ function Start-GlazeManagerSafely {
 function Wait-GlazeManagerReady {
   param(
     [Parameter(Mandatory = $true)][string]$GlazeWMPath,
+    [Diagnostics.Process]$ManagerProcess,
     [ValidateRange(1, 60)][int]$TimeoutSeconds = 30
   )
 
   $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+  $ipcStableSince = $null
   do {
-    Start-Sleep -Milliseconds 250
-    $managerActive = Test-GlazeManagerActive -GlazeWMPath $GlazeWMPath
-    if ($managerActive) {
-      return
+    if ($ManagerProcess) {
+      $ManagerProcess.Refresh()
+      if ($ManagerProcess.HasExited) {
+        throw "GlazeWM exited during startup (exit code $($ManagerProcess.ExitCode))."
+      }
     }
+    $managerActive = try {
+      Test-GlazeManagerActive -GlazeWMPath $GlazeWMPath
+    } catch {
+      $false
+    }
+    if ($managerActive) {
+      if ($null -eq $ipcStableSince) {
+        $ipcStableSince = Get-Date
+      } elseif (((Get-Date) - $ipcStableSince).TotalSeconds -ge 2) {
+        return
+      }
+    } else {
+      $ipcStableSince = $null
+    }
+    Start-Sleep -Milliseconds 250
   } while ((Get-Date) -lt $deadline)
   throw "GlazeWM did not become ready within $TimeoutSeconds seconds."
+}
+
+function Restart-GlazeManagerAfterDisplayChange {
+  param(
+    [string]$GlazeWMPath,
+    [string]$ManagerPath,
+    [string]$ConfigPath,
+    [string]$StartupRuntimeRoot
+  )
+
+  $maximumAttempts = 3
+  for ($attempt = 1; $attempt -le $maximumAttempts; $attempt++) {
+    $launch = Start-GlazeManagerSafely `
+      -ManagerPath $ManagerPath `
+      -ConfigPath $ConfigPath `
+      -StartupRuntimeRoot $StartupRuntimeRoot `
+      -SkipStartupApplications
+    try {
+      Wait-GlazeManagerReady -GlazeWMPath $GlazeWMPath -ManagerProcess $launch.Process
+      return
+    } catch {
+      $launch.Process.Refresh()
+      if (-not $launch.Process.HasExited) {
+        throw
+      }
+      if ($launch.MarkerPath) {
+        Remove-Item -LiteralPath $launch.MarkerPath -Force -ErrorAction SilentlyContinue
+      }
+      if ($attempt -eq $maximumAttempts) {
+        throw
+      }
+    }
+    Start-Sleep -Seconds (2 * $attempt)
+    if (Test-GlazeManagerActive -GlazeWMPath $GlazeWMPath) {
+      Wait-GlazeManagerReady -GlazeWMPath $GlazeWMPath
+      return
+    }
+  }
 }
 
 function Test-GlazeManagerActive {
@@ -836,12 +872,11 @@ function Invoke-GlazeSafeMonitorExpansion {
     $recoveryErrors.Add($_.Exception.Message)
   }
   try {
-    Start-GlazeManagerSafely `
+    Restart-GlazeManagerAfterDisplayChange `
+      -GlazeWMPath $GlazeWMPath `
       -ManagerPath $ManagerPath `
       -ConfigPath $ConfigPath `
-      -StartupRuntimeRoot (Split-Path -Parent $MonitorSyncModulePath) `
-      -SkipStartupApplications
-    Wait-GlazeManagerReady -GlazeWMPath $GlazeWMPath
+      -StartupRuntimeRoot (Split-Path -Parent $MonitorSyncModulePath)
     Sync-GlazeMonitorTopology `
       -GlazeWMPath $GlazeWMPath `
       -MonitorSyncModulePath $MonitorSyncModulePath
@@ -869,7 +904,6 @@ function Invoke-GlazeSafeMonitorExpansion {
 }
 
 Export-ModuleMember -Function @(
-  "Test-GlazeMonitorExpansion",
   "Test-GlazeManagerActive",
   "Invoke-GlazeCliProcess",
   "New-GlazeWindowSnapshot",

@@ -29,8 +29,8 @@ closed.
 On the desktop profile, workspace synchronization also accepts four or more
 active displays. It binds numeric workspaces to the actual Windows primary
 display and the three named workspaces to the left, upper-right, and lower-right
-displays. The separate
-saved monitor profiles remain specific to the original three-display setup.
+displays. Saved profiles support the managed three- and four-display layouts
+described in [Windows monitor profiles](../monitor-profiles/README.md).
 
 If Zebar is already running with the desktop pack, perform the first switch
 with `--allow-zebar-runtime-stop`. Reapplying an unchanged Surface pack does
@@ -42,7 +42,7 @@ portrait rotation does not change workspace ownership. It updates GlazeWM
 bindings without restarting GlazeWM or Zebar, then refreshes the existing
 Surface bar's AppBar reservation against the internal-panel rectangle.
 
-Add `--with-monitor-profiles` only on the machine with the managed three-display
+Add `--with-monitor-profiles` only on a machine with a managed three- or four-display
 topology. Zebar hides its monitor-profile selector when that component is not
 installed. Use `--without-glazewm` when the WSL bootstrap should omit both
 GlazeWM and its managed Zebar bar.
@@ -196,9 +196,10 @@ below. Native Win and Alt are not used as GlazeWM modifiers.
 | `F13/F15+Arrow` | Resize the focused tile |
 | `F13/F15+M` | Cycle audio outputs and show the selected device |
 | `F13/F15+,` / `/` / `.` | Focus left/primary/right monitor index |
-| `F13/F15+Shift+A` | Enable all three displays |
+| `F13/F15+Shift+A` | Enable all configured displays |
 | `F13/F15+Shift+C` | Enable the left and center displays |
-| `F13/F15+Shift+R` | Enable only the right display |
+| `F13/F15+Shift+R` | Enable only the center display on the four-display layout, or only the right display on the three-display layout |
+| `F13/F15+Shift+L` | Enable only the left display (four-display layout) |
 
 Monitor navigation only changes the focused monitor. Physical Ctrl does not
 change this action, and the shifted fallback bindings also focus a monitor
@@ -217,9 +218,9 @@ The managed profile switch updates live bindings before DisplayConfig disables
 a monitor. This updates GlazeWM's active workspace configs; it does not move
 workspaces until the monitor change or a synchronization pass. Named mutexes
 serialize profile switches and workspace synchronization, and an unreachable
-GlazeWM IPC endpoint aborts before Windows display state changes. Expanding
-from `right-only` uses a separate fail-closed path because GlazeWM 3.10.1 does
-not reliably discover the newly enabled displays from static bindings alone.
+GlazeWM IPC endpoint aborts before Windows display state changes. Activating
+an inactive display uses a separate path because GlazeWM 3.10.1 can miss
+newly enabled displays when it relies on static bindings.
 It snapshots workspace and window state by HWND, verifies every window is
 shell-uncloaked, exits GlazeWM gracefully, applies the display profile,
 restarts the manager, and restores the snapshot after synchronizing the new

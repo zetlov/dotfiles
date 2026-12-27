@@ -1,15 +1,29 @@
-export const monitorProfiles = [
-  { name: 'all', label: '3 displays' },
-  { name: 'left-center', label: 'Left + center' },
-  { name: 'right-only', label: 'Right only' },
-] as const;
+const leftCenter = { name: 'left-center', label: 'Left + center' } as const;
+export const monitorProfiles = {
+  three: [
+    { name: 'all', label: '3 displays' },
+    leftCenter,
+    { name: 'right-only', label: 'Right only' },
+  ],
+  four: [
+    { name: 'all', label: '4 displays' },
+    { name: 'center-only', label: 'Center only' },
+    { name: 'left-only', label: 'Left only' },
+    leftCenter,
+  ],
+} as const;
 
-export type MonitorProfileName = (typeof monitorProfiles)[number]['name'];
+type MonitorLayout = keyof typeof monitorProfiles;
+export type MonitorProfileName = (typeof monitorProfiles)[MonitorLayout][number]['name'];
+export interface MonitorProfileStatus {
+  readonly layout: MonitorLayout;
+  readonly current: MonitorProfileName | null;
+}
 
 type ExecuteMonitorProfileCommand = (
   program: string,
   args: readonly string[],
-) => Promise<{ readonly code: number | null }>;
+) => Promise<{ readonly code: number | null; readonly stdout?: string | Uint8Array }>;
 
 const powershellPath =
   'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
@@ -35,16 +49,9 @@ function createPowerShellCommand(command: string): {
 }
 
 function isMonitorProfileName(name: string): name is MonitorProfileName {
-  return monitorProfiles.some(profile => profile.name === name);
-}
-
-export function getMonitorProfileForCount(
-  monitorCount: number,
-): MonitorProfileName | null {
-  if (monitorCount === 3) return 'all';
-  if (monitorCount === 2) return 'left-center';
-  if (monitorCount === 1) return 'right-only';
-  return null;
+  return Object.values(monitorProfiles).some(profiles =>
+    profiles.some(profile => profile.name === name),
+  );
 }
 
 export function createMonitorProfileCommand(name: string): {
@@ -61,10 +68,7 @@ export function createMonitorProfileProbeCommand(): {
   readonly program: string;
   readonly args: readonly string[];
 } {
-  return createPowerShellCommand(
-    `if (Test-Path -LiteralPath "${switchScriptPath}" -PathType Leaf) ` +
-      '{ exit 0 } else { exit 1 }',
-  );
+  return createPowerShellCommand(`& "${switchScriptPath}" -Status`);
 }
 
 export async function applyMonitorProfile(
@@ -80,12 +84,20 @@ export async function applyMonitorProfile(
 
 export async function probeMonitorProfiles(
   execute: ExecuteMonitorProfileCommand,
-): Promise<boolean> {
+): Promise<MonitorProfileStatus | null> {
   const command = createMonitorProfileProbeCommand();
   try {
     const result = await execute(command.program, command.args);
-    return result.code === 0;
+    if (result.code !== 0 || typeof result.stdout !== 'string') return null;
+    const { Layout: layout, Current: current }: { Layout?: unknown; Current?: unknown } =
+      JSON.parse(result.stdout);
+    if (layout !== 'three' && layout !== 'four') return null;
+    const profiles = monitorProfiles[layout];
+    return {
+      layout,
+      current: profiles.find(profile => profile.name === current)?.name ?? null,
+    };
   } catch {
-    return false;
+    return null;
   }
 }

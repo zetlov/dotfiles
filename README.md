@@ -254,7 +254,7 @@ Wallpaper assets are local. The default directory is
 The WSL bootstrap installs 1Password, WezTerm, Docker Desktop for the default
 container backend, audio, Kanata, GlazeWM, and its managed Zebar bar. Use
 `--without-glazewm` to omit the window manager and bar. The
-machine-specific three-display profiles are selected independently with
+machine-specific monitor profiles are selected independently with
 `--with-monitor-profiles`; when installed, display changes reconcile the bar
 and workspace locations.
 Komorebi and the standalone Task Scheduler component remain only as an explicit

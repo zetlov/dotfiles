@@ -18,6 +18,8 @@ $sourceModule = Join-Path $PSScriptRoot "MonitorProfiles.psm1"
 $sourceSwitchScript = Join-Path $PSScriptRoot "Switch-MonitorProfile.ps1"
 $sourceShortcutScripts = @(
   Join-Path $PSScriptRoot "Switch-MonitorProfile-All.ps1"
+  Join-Path $PSScriptRoot "Switch-MonitorProfile-CenterOnly.ps1"
+  Join-Path $PSScriptRoot "Switch-MonitorProfile-LeftOnly.ps1"
   Join-Path $PSScriptRoot "Switch-MonitorProfile-LeftCenter.ps1"
   Join-Path $PSScriptRoot "Switch-MonitorProfile-RightOnly.ps1"
 )
@@ -117,15 +119,14 @@ try {
   }
 
   New-Item -ItemType Directory -Path $InstallRoot -Force | Out-Null
-  foreach ($sourcePath in $managedSources) {
-    Copy-Item -LiteralPath $sourcePath -Destination $InstallRoot -Force
-  }
-
   $configurationPath = Join-Path $InstallRoot "config.json"
   if ($Reinitialize -or -not (
     Test-Path -LiteralPath $configurationPath -PathType Leaf
   )) {
     Initialize-MonitorProfileConfiguration -InstallRoot $InstallRoot | Out-Null
+  }
+  foreach ($sourcePath in $managedSources) {
+    Copy-Item -LiteralPath $sourcePath -Destination $InstallRoot -Force
   }
 
   [pscustomobject]@{
@@ -155,6 +156,6 @@ try {
 [pscustomobject]@{
   Version = $release.Version
   Module = Join-Path $dependencyRoot "DisplayConfig.psd1"
-  ProfileRoot = Join-Path $InstallRoot "profiles"
+  ProfileRoot = Get-MonitorProfileDirectory -InstallRoot $InstallRoot
   Configuration = Join-Path $InstallRoot "config.json"
 }

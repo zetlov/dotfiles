@@ -1,53 +1,44 @@
 # Windows monitor profiles
 
-This component installs the pinned DisplayConfig PowerShell module under
-`%LOCALAPPDATA%\dotfiles\monitor-profiles` and manages three machine-local
-profiles:
+The component installs the pinned DisplayConfig module and generates saved
+profiles under `%LOCALAPPDATA%\dotfiles\monitor-profiles`.
 
-- `all`: left, center, and right displays; the center 4K display is primary.
-- `left-center`: left and center displays; the center 4K display is primary.
-- `right-only`: only the right display; that display is primary.
+| Profile | Four-display layout | Primary |
+| --- | --- | --- |
+| `all` | Left, center, upper right, lower right | Center |
+| `center-only` | Center | Center |
+| `left-only` | Left | Left |
+| `left-center` | Left and center | Center |
 
-The first installation must run while all three displays are active and arranged
-as follows:
+The three-display layout supports `all`, `left-center`, and `right-only`.
+The center display is primary except in `right-only`.
 
-```text
-left  1920x1080 at (-1920, 495)
-center 3840x2160 at (0, 0), primary
-right 1920x1080 at (3840, 430)
+Initialize with all displays active in the matching extended layout:
+
+| Role | Resolution | Three-display origin | Four-display origin |
+| --- | --- | --- | --- |
+| Left | 1920×1080 | `(-1920, 495)` | `(-1920, 516)` |
+| Center (primary) | 3840×2160 | `(0, 0)` | `(0, 0)` |
+| Right / upper right | 1920×1080 | `(3840, 430)` | `(3840, -7)` |
+| Lower right | 1920×1080 | | `(3840, 1073)` |
+
+The installer captures EDID serials and validates the generated Windows display
+configurations. A switch is refused when an active display has an unknown serial
+or a configured display is disconnected. Machine-specific data stays under
+LocalAppData.
+
+Use `./install.sh --with-monitor-profiles` from WSL for the initial install or
+routine updates. Add `--without-glazewm` to install without the window manager.
+To migrate an existing installation, arrange and activate all four screens,
+then reinitialize the monitor component from PowerShell. The installer backs up
+the previous identity configuration and keeps the three-display profile files.
+
+```powershell
+& '\\wsl.localhost\archlinux\home\zetlov\dotfiles\windows\monitor-profiles\install.ps1' -Reinitialize
 ```
 
-The installer captures EDID serial numbers and generates complete CCD topology
-profiles. Machine-specific monitor identifiers and generated profile files stay
-under LocalAppData and are not tracked in this repository.
-When a fourth display is active, these saved three-display profiles refuse to
-apply, including in validation mode. This prevents a saved profile from
-disconnecting the additional display. Reconfigure the profiles for the new
-topology before using their shortcuts again.
-
-Install or update it from WSL through the Windows component orchestrator:
-
-```bash
-./install.sh --with-monitor-profiles
-```
-
-It can be combined with GlazeWM on the managed three-display workstation:
-
-```bash
-./install.sh --with-monitor-profiles
-```
-
-GlazeWM is part of the default WSL bootstrap. To install only the monitor
-profiles without GlazeWM, add `--without-glazewm`.
-
-Or invoke only the Windows component directly:
-
-```bash
-/init /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe \
-  -NoProfile -ExecutionPolicy Bypass \
-  -File "$(wslpath -w "$PWD/windows/install.ps1")" \
-  -Mode Install -Component monitor-profiles
-```
+The Zebar menu reads the installed layout and the current Windows display state.
+PowerShell also provides fixed-name shortcut scripts for individual profiles.
 
 Validate a profile without changing the desktop:
 
@@ -60,7 +51,7 @@ Apply a profile:
 
 ```powershell
 & "$env:LOCALAPPDATA\dotfiles\monitor-profiles\Switch-MonitorProfile.ps1" `
-  -Name right-only
+  -Name left-only
 ```
 
 Profiles are applied from PowerShell with the commands above. After a verified
@@ -85,13 +76,16 @@ Before DisplayConfig disables a monitor, the switch verifies GlazeWM IPC and
 updates active workspace bindings for displays that remain active. The base
 GlazeWM config also binds workspaces to their intended monitors so GlazeWM can
 populate a reconnected monitor. Named mutexes prevent overlapping switches and
-workspace synchronization. On expansion from `right-only`, the switch uses a
-fail-closed safe restart because GlazeWM 3.10.1 does not reliably discover the
-new displays from static bindings alone. It snapshots every managed HWND,
+workspace synchronization. When the destination activates a currently disabled
+display, the switch uses a safe restart because GlazeWM 3.10.1 can miss display
+additions. This includes switching directly between `center-only` and
+`left-only`. It snapshots every managed HWND,
 verifies all windows are shell-uncloaked, gracefully restarts GlazeWM around
 the DisplayConfig apply, synchronizes the new topology, and restores workspace
 and window state. It aborts before changing displays if any window cannot be
-verified as uncloaked.
+verified as uncloaked. If the replacement manager exits while starting, the
+switch can launch it again twice using the same window snapshot. It waits for
+two seconds of responsive IPC before restoring the snapshot.
 The switch restores the workspace that was focused before DisplayConfig changed
 the topology, including when post-switch desktop refresh reports an error.
 

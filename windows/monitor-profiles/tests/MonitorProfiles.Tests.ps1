@@ -34,13 +34,62 @@ Context "Pinned DisplayConfig dependency" {
 }
 
 Context "Supported profiles" {
-  It "refuses to apply a three-display profile while a fourth display is active" {
+  It "uses the installed layout to resolve the single-display shortcut" {
+    foreach ($case in @(
+      @{ Version = 1; Roles = @("left", "center", "right"); Name = "right-only" },
+      @{ Version = 2; Roles = @("left", "center", "right-top", "right-bottom"); Name = "center-only" }
+    )) {
+      $settings = @{
+        schemaVersion = $case.Version
+        monitors = @($case.Roles | ForEach-Object { @{ role = $_; serial = "serial-$_" } })
+      }
+      $settings | ConvertTo-Json -Depth 4 |
+        Set-Content -LiteralPath (Join-Path $TestDrive "config.json") -Encoding UTF8
+      Get-MonitorProfileSingleDisplayName -InstallRoot $TestDrive | Should -Be $case.Name
+    }
+  }
+  It "offers four-display presets with the correct active and primary roles" {
+    (Get-MonitorProfileCatalog -Layout four).Name |
+      Should -Be @("all", "center-only", "left-only", "left-center")
+    foreach ($case in @(
+      @{ Name = "all"; Active = @("left", "center", "right-top", "right-bottom"); Primary = "center" },
+      @{ Name = "center-only"; Active = @("center"); Primary = "center" },
+      @{ Name = "left-only"; Active = @("left"); Primary = "left" },
+      @{ Name = "left-center"; Active = @("left", "center"); Primary = "center" }
+    )) {
+      $profile = Get-MonitorProfileDefinition -Name $case.Name -Layout four
+      @($profile.Displays | Where-Object Active).Role | Should -Be $case.Active
+      $primary = $profile.Displays | Where-Object Primary
+      $primary.Role | Should -Be $case.Primary
+      $primary.X | Should -Be 0
+      $primary.Y | Should -Be 0
+    }
+    { Get-MonitorProfileDefinition -Name right-only -Layout four } |
+      Should -Throw "*Unknown monitor profile*"
+  }
+
+  It "classifies a single-display swap by monitor identity" {
     InModuleScope MonitorProfiles {
-      $inventory = @(1..4 | ForEach-Object {
-        [pscustomobject]@{ Active = $true }
+      $expected = @(
+        [pscustomobject]@{ Role = "left"; Serial = "L"; Active = $true },
+        [pscustomobject]@{ Role = "center"; Serial = "C"; Active = $false }
+      )
+      $roleMap = @{
+        left = [pscustomobject]@{ Active = $false }
+        center = [pscustomobject]@{ Active = $true }
+      }
+      (Get-MonitorProfileTransition -Expected $expected -RoleMap $roleMap).
+        ActivatesDisplay | Should -BeTrue
+    }
+  }
+  It "rejects an unconfigured active display even if the active count is within the limit" {
+    InModuleScope MonitorProfiles {
+      $configured = @("L", "C", "R1", "R2" | ForEach-Object {
+        [pscustomobject]@{ Serial = $_ }
       })
-      { Assert-ManagedMonitorInventory -Inventory $inventory } |
-        Should -Throw "*fourth display*"
+      $inventory = @([pscustomobject]@{ Active = $true; Serial = "FIFTH" })
+      { Assert-ManagedMonitorInventory -Inventory $inventory -ConfiguredMonitors $configured } |
+        Should -Throw "*unconfigured display*"
     }
   }
 
@@ -157,6 +206,33 @@ Context "Post-apply verification" {
     $result.Problems | Should -BeNullOrEmpty
   }
 
+  It "rejects a rollback saved for a different layout before applying it" {
+    InModuleScope MonitorProfiles -Parameters @{ TestRoot = $TestDrive } {
+      Mock Import-MonitorProfileDependency {}
+      Mock Get-MonitorProfileConfiguration {
+        [pscustomobject]@{
+          Monitors = @(
+            [pscustomobject]@{ Role = "left"; Serial = "L" }
+            [pscustomobject]@{ Role = "center"; Serial = "C" }
+            [pscustomobject]@{ Role = "right-top"; Serial = "R1" }
+            [pscustomobject]@{ Role = "right-bottom"; Serial = "R2" }
+          )
+        }
+      }
+      $state = Join-Path $TestRoot "state"
+      New-Item -ItemType Directory -Path $state -Force | Out-Null
+      Set-Content -LiteralPath (Join-Path $state "rollback.clixml") -Value "must not be loaded"
+      Write-MonitorProfileJson -Path (Join-Path $state "rollback-state.json") -Value @(
+        [pscustomobject]@{ Role = "left"; Serial = "L" }
+        [pscustomobject]@{ Role = "center"; Serial = "C" }
+        [pscustomobject]@{ Role = "right"; Serial = "R" }
+      )
+
+      { Invoke-MonitorProfileRollback -InstallRoot $TestRoot } |
+        Should -Throw "*previous monitor layout*"
+    }
+  }
+
   It "rejects a left-right or primary mismatch" {
     $actual = @(
       [pscustomobject]@{ DisplayId = 1; Serial = "L"; Active = $true; Primary = $true; X = 0; Y = 0; Width = 1920; Height = 1080 },
@@ -235,7 +311,7 @@ Context "Managed scripts" {
   It "exposes preflight and recovery without accepting arbitrary names" {
     $source = Get-Content -LiteralPath $switchScriptPath -Raw
 
-    $source | Should -Match '\[ValidateSet\("all", "left-center", "right-only"\)\]'
+    $source | Should -Match '\[ValidateSet\("all", "center-only", "left-only", "left-center", "right-only"\)\]'
     $source | Should -Match '\[switch\]\$ValidateOnly'
     $source | Should -Match '\[switch\]\$Recover'
     $source | Should -Match 'Invoke-MonitorProfile'
@@ -273,7 +349,7 @@ Context "Managed scripts" {
     $safeExpansionIndex = $source.IndexOf('$result = Invoke-GlazeSafeMonitorExpansion')
     $refreshIndex = $source.LastIndexOf('Invoke-ManagedDesktopRefresh')
 
-    $releaseCalls.Count | Should -BeGreaterOrEqual 4
+    $releaseCalls.Count | Should -BeGreaterOrEqual 3
     $source.LastIndexOf(
       '$syncMutex.ReleaseMutex()',
       $safeExpansionIndex
@@ -284,14 +360,12 @@ Context "Managed scripts" {
     ) | Should -BeLessThan $refreshIndex
   }
 
-  It "uses uncloak-verified safe restart when expanding from one monitor" {
+  It "uses the uncloak-verified restart when a target display is inactive" {
     $source = Get-Content -LiteralPath $switchScriptPath -Raw
 
     $source | Should -Match 'Invoke-GlazeSafeMonitorExpansion'
-    $source | Should -Match 'Test-GlazeMonitorExpansion'
-    $source | Should -Match '\$currentMonitorCount -eq 1'
-    $source | Should -Match '\$targetMonitorCount -gt 1'
-    $source | Should -Match '\$currentMonitorCount -ge \$targetMonitorCount'
+    $source | Should -Match '\$transition\.ActivatesDisplay -and \$glazeActive'
+    $source | Should -Match 'Set-ManagedGlazeWorkspaceBindings -TargetDisplays \$transition\.Bindings'
   }
 
   It "resolves the default install root after File parameter binding" {
@@ -309,6 +383,8 @@ Context "Managed scripts" {
     $installer = Get-Content -LiteralPath $installScriptPath -Raw
     foreach ($shortcut in @(
       @{ File = "Switch-MonitorProfile-All.ps1"; Name = "all" },
+      @{ File = "Switch-MonitorProfile-CenterOnly.ps1"; Name = "center-only" },
+      @{ File = "Switch-MonitorProfile-LeftOnly.ps1"; Name = "left-only" },
       @{ File = "Switch-MonitorProfile-LeftCenter.ps1"; Name = "left-center" },
       @{ File = "Switch-MonitorProfile-RightOnly.ps1"; Name = "right-only" }
     )) {

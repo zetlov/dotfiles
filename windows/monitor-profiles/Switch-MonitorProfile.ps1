@@ -1,13 +1,20 @@
 [CmdletBinding(DefaultParameterSetName = "Apply")]
 param(
   [Parameter(Mandatory = $true, ParameterSetName = "Apply")]
-  [ValidateSet("all", "left-center", "right-only")]
+  [ValidateSet("all", "center-only", "left-only", "left-center", "right-only")]
   [string]$Name,
 
   [Parameter(Mandatory = $true, ParameterSetName = "Recover")]
   [switch]$Recover,
 
+  [Parameter(Mandatory = $true, ParameterSetName = "Status")]
+  [switch]$Status,
+
+  [Parameter(Mandatory = $true, ParameterSetName = "SingleDisplay")]
+  [switch]$SingleDisplay,
+
   [Parameter(ParameterSetName = "Apply")]
+  [Parameter(ParameterSetName = "SingleDisplay")]
   [switch]$ValidateOnly,
 
   [string]$InstallRoot = ""
@@ -26,6 +33,10 @@ if ([string]::IsNullOrWhiteSpace($InstallRoot)) {
   $InstallRoot = $PSScriptRoot
 }
 $InstallRoot = Resolve-MonitorProfileInstallRoot -Path $InstallRoot
+if ($Status) {
+  Get-MonitorProfileStatus -InstallRoot $InstallRoot | ConvertTo-Json -Compress
+  return
+}
 
 $glazeRuntimeRoot = Join-Path $env:LOCALAPPDATA "dotfiles\glazewm"
 $glazeModulePath = Join-Path $glazeRuntimeRoot "GlazeWMMonitorSync.psm1"
@@ -47,16 +58,10 @@ function Test-ManagedGlazeActive {
   return Test-GlazeManagerActive -GlazeWMPath $glazeCliPath
 }
 
-function Get-ActiveWindowsMonitorCount {
-  Add-Type -AssemblyName System.Windows.Forms
-  return @([System.Windows.Forms.Screen]::AllScreens).Count
-}
-
 function Set-ManagedGlazeWorkspaceBindings {
   param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet("all", "left-center", "right-only")]
-    [string]$ProfileName
+    [object[]]$TargetDisplays
   )
 
   if (
@@ -68,7 +73,7 @@ function Set-ManagedGlazeWorkspaceBindings {
   Import-Module $glazeModulePath -Force -ErrorAction Stop
   Set-GlazeWorkspaceBindingsForProfile `
     -GlazeWMPath $glazeCliPath `
-    -ProfileName $ProfileName |
+    -TargetDisplays $TargetDisplays |
     Out-Null
 }
 
@@ -171,81 +176,61 @@ try {
     return
   }
 
-  if ($ValidateOnly) {
-    $result = Invoke-MonitorProfile `
-      -Name $Name `
-      -InstallRoot $InstallRoot `
-      -ValidateOnly
-  } else {
-    $currentMonitorCount = Get-ActiveWindowsMonitorCount
-    $targetMonitorCount = switch ($Name) {
-      "all" { 3; break }
-      "left-center" { 2; break }
-      "right-only" { 1; break }
-    }
-    $requiresSafeExpansion = (
-      $currentMonitorCount -eq 1 -and
-      $targetMonitorCount -gt 1
-    )
-
-    if ($requiresSafeExpansion -and (Test-ManagedGlazeActive)) {
-      $requiredPaths = @(
-        $glazeSafeRestartModulePath,
-        $glazeModulePath,
-        $glazeManagerPath,
-        $glazeConfigPath
-      )
-      $missingPaths = @($requiredPaths | Where-Object {
-        -not (Test-Path -LiteralPath $_ -PathType Leaf)
-      })
-      if ($missingPaths.Count -gt 0) {
-        throw (
-          "Safe GlazeWM expansion support is missing: " +
-          ($missingPaths -join ", ")
-        )
-      }
-      Import-Module $glazeSafeRestartModulePath -Force -ErrorAction Stop
-      if (-not (Test-GlazeMonitorExpansion `
-        -CurrentMonitorCount $currentMonitorCount `
-        -ProfileName $Name
-      )) {
-        throw "GlazeWM safe expansion classification was inconsistent."
-      }
-      $profileName = $Name
-      $profileInstallRoot = $InstallRoot
-      $applyProfile = {
-        Invoke-MonitorProfile `
-          -Name $profileName `
-          -InstallRoot $profileInstallRoot
-      }.GetNewClosure()
-      $syncMutex.ReleaseMutex()
-      $syncMutexAcquired = $false
-      $result = Invoke-GlazeSafeMonitorExpansion `
-        -GlazeWMPath $glazeCliPath `
-        -ManagerPath $glazeManagerPath `
-        -ConfigPath $glazeConfigPath `
-        -MonitorSyncModulePath $glazeModulePath `
-        -ApplyProfile $applyProfile
-    } else {
-      if ($currentMonitorCount -ge $targetMonitorCount) {
-        Set-ManagedGlazeWorkspaceBindings -ProfileName $Name
-      }
-      $result = Invoke-MonitorProfile `
-        -Name $Name `
-        -InstallRoot $InstallRoot
-    }
+  if ($SingleDisplay) {
+    $Name = Get-MonitorProfileSingleDisplayName -InstallRoot $InstallRoot
   }
-  if (-not $ValidateOnly) {
-    if ($syncMutexAcquired) {
-      $syncMutex.ReleaseMutex()
-      $syncMutexAcquired = $false
+  $preflight = Invoke-MonitorProfile -Name $Name -InstallRoot $InstallRoot -ValidateOnly
+  if ($ValidateOnly) {
+    return $preflight
+  }
+  $transition = $preflight.Transition
+  $glazeActive = Test-ManagedGlazeActive
+  if ($transition.ActivatesDisplay -and $glazeActive) {
+    $requiredPaths = @(
+      $glazeSafeRestartModulePath,
+      $glazeModulePath,
+      $glazeManagerPath,
+      $glazeConfigPath
+    )
+    $missingPaths = @($requiredPaths | Where-Object {
+      -not (Test-Path -LiteralPath $_ -PathType Leaf)
+    })
+    if ($missingPaths.Count -gt 0) {
+      throw (
+        "Safe GlazeWM expansion support is missing: " +
+        ($missingPaths -join ", ")
+      )
     }
-    try {
-      Invoke-ManagedDesktopRefresh
-    } finally {
-      Restore-ManagedGlazeWorkspaceFocus `
-        -WorkspaceName $focusedWorkspaceName
+    Import-Module $glazeSafeRestartModulePath -Force -ErrorAction Stop
+    $profileName = $Name
+    $profileInstallRoot = $InstallRoot
+    $applyProfile = {
+      Invoke-MonitorProfile `
+        -Name $profileName `
+        -InstallRoot $profileInstallRoot
+    }.GetNewClosure()
+    $syncMutex.ReleaseMutex()
+    $syncMutexAcquired = $false
+    $result = Invoke-GlazeSafeMonitorExpansion `
+      -GlazeWMPath $glazeCliPath `
+      -ManagerPath $glazeManagerPath `
+      -ConfigPath $glazeConfigPath `
+      -MonitorSyncModulePath $glazeModulePath `
+      -ApplyProfile $applyProfile
+  } else {
+    if ($glazeActive) {
+      Set-ManagedGlazeWorkspaceBindings -TargetDisplays $transition.Bindings
     }
+    $result = Invoke-MonitorProfile -Name $Name -InstallRoot $InstallRoot
+  }
+  if ($syncMutexAcquired) {
+    $syncMutex.ReleaseMutex()
+    $syncMutexAcquired = $false
+  }
+  try {
+    Invoke-ManagedDesktopRefresh
+  } finally {
+    Restore-ManagedGlazeWorkspaceFocus -WorkspaceName $focusedWorkspaceName
   }
   $result
 } finally {

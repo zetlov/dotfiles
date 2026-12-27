@@ -4,7 +4,7 @@ import test from 'node:test';
 import {
   createMonitorProfileCommand,
   createMonitorProfileProbeCommand,
-  getMonitorProfileForCount,
+
   monitorProfiles,
   probeMonitorProfiles,
   applyMonitorProfile,
@@ -51,19 +51,12 @@ test('applyMonitorProfile rejects command failures and invalid profiles', async 
   );
 });
 
-test('getMonitorProfileForCount recognizes only managed topologies', () => {
-  assert.equal(getMonitorProfileForCount(3), 'all');
-  assert.equal(getMonitorProfileForCount(2), 'left-center');
-  assert.equal(getMonitorProfileForCount(1), 'right-only');
-  assert.equal(getMonitorProfileForCount(0), null);
-  assert.equal(getMonitorProfileForCount(4), null);
-});
-
-test('monitorProfiles exposes the three user-facing choices', () => {
-  assert.deepEqual(monitorProfiles, [
-    { name: 'all', label: '3 displays' },
-    { name: 'left-center', label: 'Left + center' },
-    { name: 'right-only', label: 'Right only' },
+test('offers the four-display choices while preserving the three-display menu', () => {
+  assert.deepEqual(monitorProfiles.four.map(profile => profile.name), [
+    'all', 'center-only', 'left-only', 'left-center',
+  ]);
+  assert.deepEqual(monitorProfiles.three.map(profile => profile.name), [
+    'all', 'left-center', 'right-only',
   ]);
 });
 
@@ -90,46 +83,18 @@ test('createMonitorProfileCommand rejects arbitrary profile names', () => {
   );
 });
 
-test('createMonitorProfileProbeCommand checks the managed switch script', () => {
-  assert.deepEqual(createMonitorProfileProbeCommand(), {
-    program:
-      'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
-    args: [
-      '-NoProfile',
-      '-NonInteractive',
-      '-ExecutionPolicy',
-      'Bypass',
-      '-Command',
-      'if (Test-Path -LiteralPath ' +
-        '"$env:LOCALAPPDATA\\dotfiles\\monitor-profiles\\' +
-        'Switch-MonitorProfile.ps1" -PathType Leaf) ' +
-        '{ exit 0 } else { exit 1 }',
-    ],
-  });
-});
-
-test('probeMonitorProfiles returns true only for a successful probe', async () => {
-  assert.equal(
-    await probeMonitorProfiles(async () => ({ code: 0 })),
-    true,
-  );
-  assert.equal(
-    await probeMonitorProfiles(async () => ({ code: 1 })),
-    false,
-  );
-  assert.equal(
-    await probeMonitorProfiles(async () => ({ code: null })),
-    false,
-  );
-});
-
-test('probeMonitorProfiles treats execution errors as unavailable', async () => {
-  assert.equal(
-    await probeMonitorProfiles(async () => {
-      throw new Error('unavailable');
-    }),
-    false,
-  );
+test('probes the configured layout and actual profile independently of display count', async () => {
+  for (const current of ['center-only', 'left-only', null]) {
+    assert.deepEqual(
+      await probeMonitorProfiles(async () => ({
+        code: 0, stdout: JSON.stringify({ Layout: 'four', Current: current }),
+      })),
+      { layout: 'four', current },
+    );
+  }
+  assert.equal(await probeMonitorProfiles(async () => ({ code: 1 })), null);
+  assert.equal(await probeMonitorProfiles(async () => ({ code: 0, stdout: 'invalid' })), null);
+  assert.equal(await probeMonitorProfiles(async () => { throw new Error('unavailable'); }), null);
 });
 
 test('the generated command matches the Zebar shell allowlist', () => {
@@ -139,13 +104,11 @@ test('the generated command matches the Zebar shell allowlist', () => {
   const allowedCommand = pack.widgets[0].privileges.shellCommands.find(
     (entry: { argsRegex: string }) => entry.argsRegex.includes('-Name'),
   );
-  const command = createMonitorProfileCommand('right-only');
-
-  assert.equal(command.program, allowedCommand.program);
-  assert.match(
-    command.args.join(' '),
-    new RegExp(allowedCommand.argsRegex),
-  );
+  for (const name of ['all', 'center-only', 'left-only', 'left-center', 'right-only']) {
+    const command = createMonitorProfileCommand(name);
+    assert.equal(command.program, allowedCommand.program);
+    assert.match(command.args.join(' '), new RegExp(allowedCommand.argsRegex));
+  }
 });
 
 test('the probe command matches the Zebar shell allowlist', () => {
@@ -153,7 +116,7 @@ test('the probe command matches the Zebar shell allowlist', () => {
     readFileSync(new URL('../zpack.json', import.meta.url), 'utf8'),
   );
   const allowedCommand = pack.widgets[0].privileges.shellCommands.find(
-    (entry: { argsRegex: string }) => entry.argsRegex.includes('Test-Path'),
+    (entry: { argsRegex: string }) => entry.argsRegex.includes('-Status'),
   );
   const command = createMonitorProfileProbeCommand();
 

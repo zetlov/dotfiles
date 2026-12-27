@@ -142,16 +142,18 @@ Describe "GlazeWM monitor profile synchronization" {
       -PrimaryBounds $primary).Count | Should -Be 0
   }
 
-  It "prepares workspace bindings before reducing all displays to left-center" {
+  It "prepares workspace bindings before reducing four displays to left-center" {
     $monitors = @(
-      New-TestMonitor "left" -1920 495 1920 1080 @((New-TestWorkspace "left"))
-      New-TestMonitor "center" 0 0 3840 2160 @((New-TestWorkspace "1"))
-      New-TestMonitor "right" 3840 430 1920 1080 @((New-TestWorkspace "right-top"))
+      New-TestMonitor "bottom" 3840 1073 1920 1080 @()
+      New-TestMonitor "center" 0 0 3840 2160 @()
+      New-TestMonitor "top" 3840 -7 1920 1080 @()
+      New-TestMonitor "left" -1920 516 1920 1080 @()
     )
-
-    $plan = @(Get-GlazeWorkspaceBindingPlan `
-      -ProfileName "left-center" `
-      -Monitors $monitors)
+    $targets = @(
+      [pscustomobject]@{ Role = "left"; Primary = $false; X = -1920; Y = 516 }
+      [pscustomobject]@{ Role = "center"; Primary = $true; X = 0; Y = 0 }
+    )
+    $plan = @(Get-GlazeWorkspaceBindingPlan -TargetDisplays $targets -Monitors $monitors)
 
     @($plan | ForEach-Object { "$($_.WorkspaceName):$($_.MonitorIndex)" }) |
       Should -Be @(
@@ -213,40 +215,30 @@ Describe "GlazeWM monitor profile synchronization" {
       New-TestMonitor "right" 3840 430 1920 1080 @((New-TestWorkspace "right-top"))
     )
 
-    $plan = @(Get-GlazeWorkspaceBindingPlan `
-      -ProfileName "right-only" `
-      -Monitors $monitors)
+    $right = [pscustomobject]@{ Role = "right"; Primary = $true; X = 3840; Y = 430 }
+    $plan = @(Get-GlazeWorkspaceBindingPlan -TargetDisplays @($right) -Monitors $monitors)
 
     $plan.Count | Should -Be 15
     @($plan.MonitorIndex | Select-Object -Unique) | Should -Be @(2)
   }
 
-  It "fails closed when right-only cannot identify an active right display" {
+  It "maps every workspace to the left display before left-only" {
     $monitors = @(
-      New-TestMonitor "left" -1920 495 1920 1080 @((New-TestWorkspace "left"))
-      New-TestMonitor "center" 0 0 3840 2160 @((New-TestWorkspace "1"))
+      New-TestMonitor "center" 0 0 3840 2160 @()
+      New-TestMonitor "left" -1920 516 1920 1080 @()
     )
-
-    {
-      Get-GlazeWorkspaceBindingPlan `
-        -ProfileName "right-only" `
-        -Monitors $monitors
-    } | Should -Throw "*right display is not currently active*"
+    $left = [pscustomobject]@{ Role = "left"; Primary = $true; X = -1920; Y = 516 }
+    $plan = @(Get-GlazeWorkspaceBindingPlan -TargetDisplays @($left) -Monitors $monitors)
+    $plan.Count | Should -Be 15
+    @($plan.MonitorIndex | Select-Object -Unique) | Should -Be @(0)
   }
 
-  It "fails closed when left-center would disable the only active right display" {
-    $monitors = @(
-      New-TestMonitor "right" 0 0 1920 1080 @(
-        (New-TestWorkspace "1"), (New-TestWorkspace "left"),
-        (New-TestWorkspace "right-top")
-      )
-    )
+  It "rejects a target whose current bounds are absent in GlazeWM" {
+    $monitors = @(New-TestMonitor "center" 0 0 3840 2160 @())
+    $left = [pscustomobject]@{ Role = "left"; Primary = $true; X = -1920; Y = 516 }
 
-    {
-      Get-GlazeWorkspaceBindingPlan `
-        -ProfileName "left-center" `
-        -Monitors $monitors
-    } | Should -Throw "*center display is not currently active*"
+    { Get-GlazeWorkspaceBindingPlan -TargetDisplays @($left) -Monitors $monitors } |
+      Should -Throw "*could not identify exactly one active display for left*"
   }
 
   It "updates every managed workspace binding through the supported CLI command" {
@@ -260,9 +252,13 @@ Describe "GlazeWM monitor profile synchronization" {
       Mock Get-GlazeMonitors { $Monitors }
       Mock Invoke-GlazeCliCommand {}
 
+      $targets = @(
+        [pscustomobject]@{ Role = "left"; Primary = $false; X = -1920; Y = 495 }
+        [pscustomobject]@{ Role = "center"; Primary = $true; X = 0; Y = 0 }
+      )
       Set-GlazeWorkspaceBindingsForProfile `
         -GlazeWMPath "C:\GlazeWM\glazewm.exe" `
-        -ProfileName "left-center" `
+        -TargetDisplays $targets `
         -Monitors $Monitors
 
       Should -Invoke Invoke-GlazeCliCommand -Times 15 -Exactly

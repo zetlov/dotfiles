@@ -332,11 +332,16 @@ Context "Keyboard modifier configuration" {
     }
 
     foreach ($entry in $moveAliases.GetEnumerator()) {
+      $shiftAction = if ($entry.Key -eq "wml") {
+        "((or (input real lsft) (input real rsft))) S-f19 break "
+      } else {
+        ""
+      }
       $expected = (
         "$($entry.Key) (switch " +
         "((or (input real lctl) (input real rctl))) " +
         "(unmod (lctl rctl) $($entry.Value.Move)) break " +
-        "() $($entry.Value.Focus) break)"
+        $shiftAction + "() $($entry.Value.Focus) break)"
       )
       Assert-Equal $config.Contains($expected) $true
     }
@@ -360,7 +365,7 @@ Context "Keyboard modifier configuration" {
     $aliases = [ordered]@{
       wmprofileall = "S-f16"
       wmprofileleftcenter = "S-f17"
-      wmprofileright = "S-f18"
+      wmprofilesingle = "S-f18"
     }
 
     foreach ($entry in $aliases.GetEnumerator()) {
@@ -378,7 +383,7 @@ Context "Keyboard modifier configuration" {
     )
     Assert-Equal $wmLayer.Success $true
     $tokens = @($wmLayer.Groups[1].Value -split "\s+" | Where-Object { $_ })
-    Assert-Equal $tokens[18] "@wmprofileright"
+    Assert-Equal $tokens[18] "@wmprofilesingle"
     Assert-Equal $tokens[29] "@wmprofileall"
     Assert-Equal $tokens[44] "@wmprofileleftcenter"
   }

@@ -4,21 +4,6 @@ Describe "GlazeWM safe monitor expansion" {
     Import-Module $modulePath -Force -ErrorAction Stop
   }
 
-  It "uses the safe restart path only when expanding from one monitor" {
-    Test-GlazeMonitorExpansion -CurrentMonitorCount 1 -ProfileName "all" |
-      Should -BeTrue
-    Test-GlazeMonitorExpansion `
-      -CurrentMonitorCount 1 `
-      -ProfileName "left-center" |
-      Should -BeTrue
-    Test-GlazeMonitorExpansion `
-      -CurrentMonitorCount 1 `
-      -ProfileName "right-only" |
-      Should -BeFalse
-    Test-GlazeMonitorExpansion -CurrentMonitorCount 2 -ProfileName "all" |
-      Should -BeFalse
-  }
-
   It "bounds GlazeWM CLI calls and terminates a stalled client" {
     InModuleScope GlazeWMSafeRestart {
       $powershellPath = (Get-Process -Id $PID).Path
@@ -38,6 +23,64 @@ Describe "GlazeWM safe monitor expansion" {
       {
         Test-GlazeManagerActive -GlazeWMPath "C:\GlazeWM\glazewm.exe"
       } | Should -Throw "*timed out*"
+    }
+  }
+
+  It "retries a manager that exits while the display layout is settling" {
+    InModuleScope GlazeWMSafeRestart {
+      $global:GlazeRecoveryLaunchCount = 0
+      $cmd = Join-Path ([Environment]::SystemDirectory) "cmd.exe"
+      $global:GlazeExitedManager = Start-Process -FilePath $cmd `
+        -ArgumentList "/d /c exit 42" -WindowStyle Hidden -PassThru
+      $global:GlazeExitedManager.WaitForExit()
+      Mock Start-GlazeManagerSafely {
+        $global:GlazeRecoveryLaunchCount++
+        $process = if ($global:GlazeRecoveryLaunchCount -eq 1) {
+          $global:GlazeExitedManager
+        } else {
+          Get-Process -Id $PID
+        }
+        [pscustomobject]@{ Process = $process; MarkerPath = "" }
+      }
+      Mock Test-GlazeManagerActive {
+        $global:GlazeRecoveryLaunchCount -gt 1
+      }
+      Mock Start-Sleep {} -ParameterFilter { $Seconds -ge 1 }
+
+      try {
+        Restart-GlazeManagerAfterDisplayChange `
+          -GlazeWMPath "C:\GlazeWM\cli\glazewm.exe" `
+          -ManagerPath "C:\GlazeWM\glazewm.exe" `
+          -ConfigPath "C:\GlazeWM\config.yaml" `
+          -StartupRuntimeRoot "C:\GlazeWM"
+
+        Should -Invoke Start-GlazeManagerSafely -Exactly -Times 2
+        Should -Invoke Start-Sleep -Exactly -Times 1 -ParameterFilter { $Seconds -eq 2 }
+      } finally {
+        $global:GlazeExitedManager.Dispose()
+        Remove-Variable GlazeRecoveryLaunchCount, GlazeExitedManager -Scope Global
+      }
+    }
+  }
+
+  It "does not launch another manager while the first one is still running" {
+    InModuleScope GlazeWMSafeRestart {
+      Mock Start-GlazeManagerSafely {
+        [pscustomobject]@{ Process = (Get-Process -Id $PID); MarkerPath = "" }
+      }
+      Mock Wait-GlazeManagerReady { throw "GlazeWM did not become ready." }
+      Mock Start-Sleep {}
+
+      {
+        Restart-GlazeManagerAfterDisplayChange `
+          -GlazeWMPath "C:\GlazeWM\cli\glazewm.exe" `
+          -ManagerPath "C:\GlazeWM\glazewm.exe" `
+          -ConfigPath "C:\GlazeWM\config.yaml" `
+          -StartupRuntimeRoot "C:\GlazeWM"
+      } | Should -Throw "*did not become ready*"
+
+      Should -Invoke Start-GlazeManagerSafely -Exactly -Times 1
+      Should -Invoke Start-Sleep -Exactly -Times 0
     }
   }
 
@@ -175,7 +218,7 @@ Describe "GlazeWM safe monitor expansion" {
       Mock Assert-GlazeSnapshotWindowsUncloaked {}
       Mock Stop-GlazeManagerSafely {}
       Mock Show-GlazeSnapshotWindows {}
-      Mock Start-GlazeManagerSafely {}
+      Mock Start-GlazeManagerSafely { [pscustomobject]@{ Process = $null; MarkerPath = "" } }
       Mock Wait-GlazeManagerReady {}
       Mock Sync-GlazeMonitorTopology {}
       Mock Restore-GlazeWindowSnapshot {}
@@ -234,6 +277,7 @@ Describe "GlazeWM safe monitor expansion" {
         $StartupRuntimeRoot | Should -Be "C:\GlazeWM"
         $SkipStartupApplications | Should -BeTrue
         $global:GlazeSafeRestartOrder.Add("start")
+        [pscustomobject]@{ Process = $null; MarkerPath = "" }
       }
       Mock Wait-GlazeManagerReady {
         $global:GlazeSafeRestartOrder.Add("ready")
@@ -275,7 +319,7 @@ Describe "GlazeWM safe monitor expansion" {
       Mock Assert-GlazeSnapshotWindowsUncloaked {}
       Mock Stop-GlazeManagerSafely {}
       Mock Show-GlazeSnapshotWindows {}
-      Mock Start-GlazeManagerSafely {}
+      Mock Start-GlazeManagerSafely { [pscustomobject]@{ Process = $null; MarkerPath = "" } }
       Mock Wait-GlazeManagerReady {}
       Mock Sync-GlazeMonitorTopology {}
       Mock Restore-GlazeWindowSnapshot {}
@@ -304,7 +348,7 @@ Describe "GlazeWM safe monitor expansion" {
       Mock Assert-GlazeSnapshotWindowsUncloaked {}
       Mock Stop-GlazeManagerSafely {}
       Mock Show-GlazeSnapshotWindows { throw "window closed" }
-      Mock Start-GlazeManagerSafely {}
+      Mock Start-GlazeManagerSafely { [pscustomobject]@{ Process = $null; MarkerPath = "" } }
       Mock Wait-GlazeManagerReady {}
       Mock Sync-GlazeMonitorTopology {}
       Mock Restore-GlazeWindowSnapshot {}
@@ -334,7 +378,7 @@ Describe "GlazeWM safe monitor expansion" {
       Mock Stop-GlazeManagerSafely { throw "exit response lost" }
       Mock Test-GlazeManagerActive { $false }
       Mock Show-GlazeSnapshotWindows {}
-      Mock Start-GlazeManagerSafely {}
+      Mock Start-GlazeManagerSafely { [pscustomobject]@{ Process = $null; MarkerPath = "" } }
       Mock Wait-GlazeManagerReady {}
       Mock Sync-GlazeMonitorTopology {}
       Mock Restore-GlazeWindowSnapshot {}

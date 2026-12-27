@@ -129,10 +129,8 @@ Describe "Zetshell Zebar configuration" {
     )
     $commands[1].argsRegex | Assert-Equal (
       '^-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ' +
-      'if \(Test-Path -LiteralPath ' +
-      '"\$env:LOCALAPPDATA\\dotfiles\\monitor-profiles\\' +
-      'Switch-MonitorProfile\.ps1" -PathType Leaf\) ' +
-      '\{ exit 0 \} else \{ exit 1 \}$'
+      '& "\$env:LOCALAPPDATA\\dotfiles\\monitor-profiles\\' +
+      'Switch-MonitorProfile\.ps1" -Status$'
     )
     $commands[2].program | Assert-Equal (
       "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
@@ -141,7 +139,7 @@ Describe "Zetshell Zebar configuration" {
       '^-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ' +
       '& "\$env:LOCALAPPDATA\\dotfiles\\monitor-profiles\\' +
       'Switch-MonitorProfile\.ps1" -Name ' +
-      '(all|left-center|right-only)$'
+      '(all|center-only|left-only|left-center|right-only)$'
     )
   }
 
@@ -153,8 +151,9 @@ Describe "Zetshell Zebar configuration" {
     $source | Assert-Match 'aria-label="Monitor profile"'
     $source | Assert-Match 'applyMonitorProfile'
     $source | Assert-Match 'probeMonitorProfiles'
-    $source | Assert-Match 'when=\{monitorProfilesAvailable\(\)\}'
-    $source | Assert-Match 'allMonitors\.length'
+    $source | Assert-Match 'when=\{monitorStatus\(\)\}'
+    $source | Assert-Match 'monitorProfiles\[status\(\)\.layout\]'
+    $source | Assert-Match 'profile\.name === status\(\)\.current'
     $style | Assert-Match '\.monitor-profile-card\s*\{'
     $style | Assert-Match '\.monitor-profile-select\s*\{'
   }

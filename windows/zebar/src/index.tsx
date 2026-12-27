@@ -28,10 +28,10 @@ import {
 import { startGpuMonitor } from './gpu-monitor';
 import {
   applyMonitorProfile,
-  getMonitorProfileForCount,
   monitorProfiles,
   probeMonitorProfiles,
   type MonitorProfileName,
+  type MonitorProfileStatus,
 } from './monitor-profiles';
 
 const providers = zebar.createProviderGroup({
@@ -64,28 +64,24 @@ function App() {
     createSignal<MonitorProfileName | null>(null);
   const [monitorProfileError, setMonitorProfileError] =
     createSignal<string | null>(null);
-  const [monitorProfilesAvailable, setMonitorProfilesAvailable] =
-    createSignal(false);
+  const [monitorStatus, setMonitorStatus] = createSignal<MonitorProfileStatus | null>(null);
   providers.onOutput(outputMap => setOutput(outputMap));
   onCleanup(startGpuMonitor(
     setGpuMetrics,
     (program, args) => zebar.shellSpawn(program, [...args]),
   ));
-  onMount(() => {
-    void probeMonitorProfiles(
+  const refreshMonitorStatus = async () => {
+    setMonitorStatus(await probeMonitorProfiles(
       (program, args) => zebar.shellExec(program, [...args]),
-    ).then(setMonitorProfilesAvailable);
-  });
+    ));
+  };
+  onMount(() => void refreshMonitorStatus());
 
   const adjustVolume = (delta: number) => {
     const volume = output.audio?.defaultPlaybackDevice?.volume;
     if (volume === undefined) return;
     void output.audio?.setVolume(clampPercent(volume + delta));
   };
-
-  const currentMonitorProfile = () => getMonitorProfileForCount(
-    output.glazewm?.allMonitors.length ?? 0,
-  );
 
   const switchMonitorProfile = async (name: string) => {
     if (pendingMonitorProfile()) return;
@@ -99,6 +95,7 @@ function App() {
     } catch {
       setMonitorProfileError('Monitor profile switch failed');
     } finally {
+      await refreshMonitorStatus();
       setPendingMonitorProfile(null);
     }
   };
@@ -133,7 +130,7 @@ function App() {
           )}
         </Show>
 
-        <Show when={monitorProfilesAvailable()}>
+        <Show when={monitorStatus()}>{status => (
           <div
             class="island monitor-profile-card"
             classList={{ error: monitorProfileError() !== null }}
@@ -149,15 +146,15 @@ function App() {
               onChange={event => void switchMonitorProfile(event.currentTarget.value)}
             >
               <option value="" disabled>
-                {monitorProfiles.find(profile => profile.name === currentMonitorProfile())?.label
+                {monitorProfiles[status().layout].find(profile => profile.name === status().current)?.label
                   ?? 'Unknown layout'}
               </option>
-              <For each={monitorProfiles}>
+              <For each={monitorProfiles[status().layout]}>
                 {profile => <option value={profile.name}>{profile.label}</option>}
               </For>
             </select>
           </div>
-        </Show>
+        )}</Show>
 
         <Show when={output.media?.currentSession}>
           {session => (

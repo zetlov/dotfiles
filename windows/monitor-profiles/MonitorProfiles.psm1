@@ -1,7 +1,10 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-$script:MonitorRoles = @("left", "center", "right")
+$script:MonitorRoles = @{
+  three = @("left", "center", "right")
+  four = @("left", "center", "right-top", "right-bottom")
+}
 
 function Get-DisplayConfigReleaseSpec {
   [CmdletBinding()]
@@ -36,23 +39,41 @@ function Assert-MonitorProfileFileHash {
 
 function Get-MonitorProfileCatalog {
   [CmdletBinding()]
-  param()
+  param([ValidateSet("three", "four")][string]$Layout = "three")
 
-  @(
-    [pscustomobject]@{ Name = "all"; FileName = "all.clixml" },
-    [pscustomobject]@{ Name = "left-center"; FileName = "left-center.clixml" },
-    [pscustomobject]@{ Name = "right-only"; FileName = "right-only.clixml" }
-  )
+  $profiles = if ($Layout -eq "four") {
+    @(
+      @{ Name = "all"; Roles = $script:MonitorRoles.four; Primary = "center" }
+      @{ Name = "center-only"; Roles = @("center"); Primary = "center" }
+      @{ Name = "left-only"; Roles = @("left"); Primary = "left" }
+      @{ Name = "left-center"; Roles = @("left", "center"); Primary = "center" }
+    )
+  } else {
+    @(
+      @{ Name = "all"; Roles = $script:MonitorRoles.three; Primary = "center" }
+      @{ Name = "left-center"; Roles = @("left", "center"); Primary = "center" }
+      @{ Name = "right-only"; Roles = @("right"); Primary = "right" }
+    )
+  }
+  foreach ($profile in $profiles) {
+    [pscustomobject]@{
+      Name = $profile.Name
+      FileName = "$($profile.Name).clixml"
+      ActiveRoles = $profile.Roles
+      PrimaryRole = $profile.Primary
+    }
+  }
 }
 
 function Resolve-MonitorProfileFileName {
   [CmdletBinding()]
   param(
     [Parameter(Mandatory = $true)]
-    [string]$Name
+    [string]$Name,
+    [ValidateSet("three", "four")][string]$Layout = "three"
   )
 
-  $match = @(Get-MonitorProfileCatalog | Where-Object Name -CEQ $Name)
+  $match = @(Get-MonitorProfileCatalog -Layout $Layout | Where-Object Name -EQ $Name)
   if ($match.Count -ne 1) {
     throw "Unknown monitor profile: $Name"
   }
@@ -102,28 +123,49 @@ function New-MonitorDisplayDefinition {
 function Get-MonitorProfileDefinition {
   [CmdletBinding()]
   param(
-    [Parameter(Mandatory = $true)]
-    [ValidateSet("all", "left-center", "right-only")]
-    [string]$Name
+    [Parameter(Mandatory = $true)][string]$Name,
+    [ValidateSet("three", "four")][string]$Layout = "three"
   )
 
-  $leftActive = $Name -ne "right-only"
-  $centerActive = $Name -ne "right-only"
-  $rightActive = $Name -ne "left-center"
-  $rightPrimary = $Name -eq "right-only"
-  $rightX = if ($rightPrimary) { 0 } else { 3840 }
-  $rightY = if ($rightPrimary) { 0 } else { 430 }
-
-  [pscustomobject]@{
-    Name = $Name
-    Displays = @(
-      New-MonitorDisplayDefinition "left" $leftActive $false -1920 495 1920 1080
-      New-MonitorDisplayDefinition "center" $centerActive (-not $rightPrimary) 0 0 3840 2160
-      New-MonitorDisplayDefinition "right" $rightActive $rightPrimary $rightX $rightY 1920 1080
-    )
+  $fileName = Resolve-MonitorProfileFileName -Name $Name -Layout $Layout
+  $profile = Get-MonitorProfileCatalog -Layout $Layout | Where-Object FileName -EQ $fileName
+  $positions = if ($Layout -eq "four") {
+    @{
+      left = @(-1920, 516, 1920, 1080)
+      center = @(0, 0, 3840, 2160)
+      "right-top" = @(3840, -7, 1920, 1080)
+      "right-bottom" = @(3840, 1073, 1920, 1080)
+    }
+  } else {
+    @{
+      left = @(-1920, 495, 1920, 1080)
+      center = @(0, 0, 3840, 2160)
+      right = @(3840, 430, 1920, 1080)
+    }
   }
+
+  $displays = foreach ($role in $script:MonitorRoles[$Layout]) {
+    $x, $y, $width, $height = $positions[$role]
+    $primary = $profile.PrimaryRole -eq $role
+    if ($primary) {
+      $x = 0
+      $y = 0
+    }
+    New-MonitorDisplayDefinition $role ($role -in $profile.ActiveRoles) `
+      $primary $x $y $width $height
+  }
+  [pscustomobject]@{ Name = $profile.Name; Displays = @($displays) }
 }
 
+function Get-MonitorProfileDirectory {
+  param([string]$InstallRoot, [string]$Layout)
+
+  if ([string]::IsNullOrWhiteSpace($Layout)) {
+    $Layout = (Get-MonitorProfileConfiguration -InstallRoot $InstallRoot).Layout
+  }
+  $directory = if ($Layout -eq "four") { "profiles-four" } else { "profiles" }
+  return Join-Path $InstallRoot $directory
+}
 
 function Resolve-MonitorRoleMap {
   [CmdletBinding()]
@@ -162,6 +204,10 @@ function Compare-MonitorProfileState {
   )
 
   $problems = [Collections.Generic.List[string]]::new()
+  $expectedSerials = @($Expected | ForEach-Object Serial)
+  if (@($Actual | Where-Object { $_.Active -and $_.Serial -notin $expectedSerials }).Count) {
+    $problems.Add("An unconfigured display is active")
+  }
   foreach ($wanted in $Expected) {
     $serial = [string]$wanted.Serial
     $matches = @($Actual | Where-Object { [string]$_.Serial -ieq $serial })
@@ -257,38 +303,74 @@ function Get-MonitorProfileConfiguration {
     throw "Monitor profile configuration is missing: $path"
   }
   $configuration = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
-  if ([int]$configuration.schemaVersion -ne 1) {
-    throw "Unsupported monitor profile configuration schema."
+  $layout = switch ([int]$configuration.schemaVersion) {
+    1 { "three" }
+    2 { "four" }
+    default { throw "Unsupported monitor profile configuration schema." }
   }
   $roles = @($configuration.monitors | ForEach-Object { [string]$_.role })
-  if (($roles -join "|") -cne ($script:MonitorRoles -join "|")) {
-    throw "Monitor profile configuration must define left, center, and right."
+  if (($roles -join "|") -cne ($script:MonitorRoles[$layout] -join "|")) {
+    throw "Monitor profile configuration must define the $layout-display roles in order."
   }
   $serials = @($configuration.monitors | ForEach-Object { [string]$_.serial })
   if (@($serials | Where-Object { [string]::IsNullOrWhiteSpace($_) }).Count -gt 0) {
     throw "Every configured monitor must have an EDID serial."
   }
-  if (@($serials | Select-Object -Unique).Count -ne 3) {
+  if (@($serials | Select-Object -Unique).Count -ne $roles.Count) {
     throw "Configured monitor EDID serials must be unique."
   }
-  return $configuration
+  return [pscustomobject]@{ Layout = $layout; Monitors = $configuration.monitors }
+}
+
+function Get-MonitorProfileSingleDisplayName {
+  [CmdletBinding()]
+  param([Parameter(Mandatory = $true)][string]$InstallRoot)
+
+  if ((Get-MonitorProfileConfiguration -InstallRoot $InstallRoot).Layout -eq "four") {
+    return "center-only"
+  }
+  return "right-only"
 }
 
 function Assert-ManagedMonitorInventory {
-  param([Parameter(Mandatory = $true)][object[]]$Inventory)
+  param([object[]]$Inventory, [object[]]$ConfiguredMonitors)
 
-  if (@($Inventory | Where-Object Active).Count -gt 3) {
-    throw "The three-display profiles cannot be applied while a fourth display is active."
+  $knownSerials = @($ConfiguredMonitors | ForEach-Object Serial)
+  if (@($Inventory | Where-Object { $_.Active -and $_.Serial -notin $knownSerials }).Count) {
+    throw "An unconfigured display is active. Initialize the matching display layout first."
+  }
+}
+
+function Get-MonitorProfileTransition {
+  param([object[]]$Expected, [hashtable]$RoleMap)
+
+  $targets = @($Expected | Where-Object Active)
+  $inactive = @($targets | Where-Object { -not $RoleMap[$_.Role].Active })
+  $bindings = @(if ($inactive.Count -eq 0) {
+    foreach ($target in $targets) {
+      $live = $RoleMap[$target.Role]
+      [pscustomobject]@{
+        Role = $target.Role
+        Primary = $target.Primary
+        X = $live.X
+        Y = $live.Y
+      }
+    }
+  })
+  [pscustomobject]@{
+    ActivatesDisplay = $inactive.Count -gt 0
+    Bindings = @($bindings)
   }
 }
 
 function Get-MonitorProfileExpectedState {
   param(
     [string]$Name,
-    [object[]]$ConfiguredMonitors
+    [object[]]$ConfiguredMonitors,
+    [string]$Layout
   )
 
-  $definition = Get-MonitorProfileDefinition -Name $Name
+  $definition = Get-MonitorProfileDefinition -Name $Name -Layout $Layout
   foreach ($display in $definition.Displays) {
     $configured = @(
       $ConfiguredMonitors | Where-Object { [string]$_.role -ceq $display.Role }
@@ -309,6 +391,24 @@ function Get-MonitorProfileExpectedState {
   }
 }
 
+function Get-MonitorProfileStatus {
+  [CmdletBinding()]
+  param([Parameter(Mandatory = $true)][string]$InstallRoot)
+
+  Import-MonitorProfileDependency -InstallRoot $InstallRoot
+  $configuration = Get-MonitorProfileConfiguration -InstallRoot $InstallRoot
+  $inventory = @(Get-MonitorInventory)
+  $catalog = @(Get-MonitorProfileCatalog -Layout $configuration.Layout)
+  $current = foreach ($profile in $catalog) {
+    $expected = @(Get-MonitorProfileExpectedState -Name $profile.Name `
+      -ConfiguredMonitors $configuration.Monitors -Layout $configuration.Layout)
+    if ((Compare-MonitorProfileState -Expected $expected -Actual $inventory).Succeeded) {
+      $profile.Name
+    }
+  }
+  [pscustomobject]@{ Layout = $configuration.Layout; Current = $current }
+}
+
 function ConvertTo-MonitorRoleState {
   param(
     [object[]]$ConfiguredMonitors,
@@ -318,7 +418,8 @@ function ConvertTo-MonitorRoleState {
   $roleMap = Resolve-MonitorRoleMap `
     -ConfiguredMonitors $ConfiguredMonitors `
     -Inventory $Inventory
-  foreach ($role in $script:MonitorRoles) {
+  foreach ($configured in $ConfiguredMonitors) {
+    $role = $configured.Role
     $display = $roleMap[$role]
     [pscustomobject]@{
       Role = $role
@@ -417,29 +518,34 @@ function New-MonitorProfileFiles {
   param(
     [string]$InstallRoot,
     [object]$CurrentConfig,
-    [hashtable]$RoleMap
+    [hashtable]$RoleMap,
+    [string]$Layout
   )
 
-  $profileRoot = Join-Path $InstallRoot "profiles"
+  $profileRoot = Get-MonitorProfileDirectory -InstallRoot $InstallRoot -Layout $Layout
   New-Item -ItemType Directory -Path $profileRoot -Force | Out-Null
-  $basePath = Join-Path $profileRoot "base.new.clixml"
-  $CurrentConfig | Export-Clixml -LiteralPath $basePath -Depth 10
+  $staging = Join-Path $profileRoot ("staging-" + [guid]::NewGuid().ToString("N"))
+  New-Item -ItemType Directory -Path $staging | Out-Null
   try {
-    foreach ($catalogEntry in Get-MonitorProfileCatalog) {
-      $definition = Get-MonitorProfileDefinition -Name $catalogEntry.Name
+    $basePath = Join-Path $staging "base.clixml"
+    $CurrentConfig | Export-Clixml -LiteralPath $basePath -Depth 10
+    $catalog = @(Get-MonitorProfileCatalog -Layout $Layout)
+    foreach ($catalogEntry in $catalog) {
+      $definition = Get-MonitorProfileDefinition -Name $catalogEntry.Name -Layout $Layout
       $profile = New-MonitorDisplayConfig `
         -BaseProfilePath $basePath `
         -Definition $definition `
         -RoleMap $RoleMap
       Invoke-DisplayConfigValidation -DisplayConfig $profile
-      $target = Join-Path $profileRoot $catalogEntry.FileName
-      $staged = "$target.new"
-      $profile | Export-Clixml -LiteralPath $staged -Depth 10
-      Move-Item -LiteralPath $staged -Destination $target -Force
+      $profile | Export-Clixml -LiteralPath (Join-Path $staging $catalogEntry.FileName) -Depth 10
+    }
+    foreach ($entry in $catalog) {
+      Move-Item -LiteralPath (Join-Path $staging $entry.FileName) -Destination $profileRoot -Force
     }
   } finally {
-    Remove-Item -LiteralPath $basePath -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $staging -Recurse -Force
   }
+  return $catalog.Count
 }
 
 function Initialize-MonitorProfileConfiguration {
@@ -452,36 +558,44 @@ function Initialize-MonitorProfileConfiguration {
   Import-MonitorProfileDependency -InstallRoot $InstallRoot
   $currentConfig = Get-DisplayConfig
   $active = @(Get-MonitorInventory -DisplayConfig $currentConfig | Where-Object Active)
-  if ($active.Count -ne 3) {
-    throw "Initialization requires exactly three active displays."
+  $layout = switch ($active.Count) {
+    3 { "three" }
+    4 { "four" }
+    default { throw "Initialization requires exactly three or four active displays." }
   }
-  $ordered = @($active | Sort-Object X)
-  $configured = for ($index = 0; $index -lt 3; $index++) {
+  $ordered = @($active | Sort-Object X, Y)
+  $configured = for ($index = 0; $index -lt $active.Count; $index++) {
     $display = $ordered[$index]
     if ([string]::IsNullOrWhiteSpace([string]$display.Serial)) {
       throw "Every display must expose a non-empty EDID serial."
     }
     [pscustomobject]@{
-      role = $script:MonitorRoles[$index]
+      role = $script:MonitorRoles[$layout][$index]
       serial = [string]$display.Serial
       displayName = [string]$display.DisplayName
       devicePath = [string]$display.DevicePath
     }
   }
-  $expected = @(Get-MonitorProfileExpectedState -Name all -ConfiguredMonitors $configured)
+  $expected = @(Get-MonitorProfileExpectedState -Name all -ConfiguredMonitors $configured -Layout $layout)
   $comparison = Compare-MonitorProfileState -Expected $expected -Actual $active
   if (-not $comparison.Succeeded) {
-    throw "Current three-display layout is not the required baseline: $($comparison.Problems -join '; ')"
+    throw "Current $layout-display layout does not match the required baseline: $($comparison.Problems -join '; ')"
   }
   $roleMap = Resolve-MonitorRoleMap -ConfiguredMonitors $configured -Inventory $active
-  New-MonitorProfileFiles -InstallRoot $InstallRoot -CurrentConfig $currentConfig -RoleMap $roleMap
-  Write-MonitorProfileJson -Path (Join-Path $InstallRoot "config.json") -Value ([ordered]@{
-    schemaVersion = 1
+  $profileCount = New-MonitorProfileFiles -InstallRoot $InstallRoot `
+    -CurrentConfig $currentConfig -RoleMap $roleMap -Layout $layout
+  $configurationPath = Join-Path $InstallRoot "config.json"
+  if (Test-Path -LiteralPath $configurationPath -PathType Leaf) {
+    $backupPath = Join-Path $InstallRoot ("config-" + [guid]::NewGuid().ToString("N") + ".bak.json")
+    Copy-Item -LiteralPath $configurationPath -Destination $backupPath
+  }
+  Write-MonitorProfileJson -Path $configurationPath -Value ([ordered]@{
+    schemaVersion = if ($layout -eq "four") { 2 } else { 1 }
     initializedAt = (Get-Date).ToString("o")
     monitors = $configured
   })
   Set-Content -LiteralPath (Join-Path $InstallRoot "current-profile.txt") -Value "all" -Encoding ASCII
-  [pscustomobject]@{ Initialized = $true; ProfileCount = 3; Monitors = $configured }
+  [pscustomobject]@{ Initialized = $true; ProfileCount = $profileCount; Monitors = $configured }
 }
 
 function Wait-MonitorProfileState {
@@ -539,6 +653,18 @@ function Invoke-MonitorProfileRollback {
     throw "Rollback display configuration is unavailable."
   }
   $expected = @(Read-MonitorProfileJsonArray -Path $statePath)
+  $configuration = Get-MonitorProfileConfiguration -InstallRoot $InstallRoot
+  $savedIdentities = @($expected | ForEach-Object { "$($_.Role)|$($_.Serial)" })
+  $configuredIdentities = @($configuration.Monitors | ForEach-Object { "$($_.Role)|$($_.Serial)" })
+  if (
+    $savedIdentities.Count -ne $configuredIdentities.Count -or
+    @(Compare-Object $configuredIdentities $savedIdentities).Count -gt 0
+  ) {
+    throw "The rollback was saved for a previous monitor layout."
+  }
+  $inventory = @(Get-MonitorInventory)
+  Assert-ManagedMonitorInventory -Inventory $inventory -ConfiguredMonitors $configuration.Monitors
+  Resolve-MonitorRoleMap -ConfiguredMonitors $configuration.Monitors -Inventory $inventory | Out-Null
   $profile = Import-Clixml -LiteralPath $profilePath
   try {
     Invoke-DisplayConfigValidation -DisplayConfig $profile
@@ -572,7 +698,7 @@ function Invoke-MonitorProfile {
   [CmdletBinding()]
   param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet("all", "left-center", "right-only")]
+    [ValidateSet("all", "center-only", "left-only", "left-center", "right-only")]
     [string]$Name,
 
     [Parameter(Mandatory = $true)]
@@ -585,11 +711,13 @@ function Invoke-MonitorProfile {
   $configuration = Get-MonitorProfileConfiguration -InstallRoot $InstallRoot
   $currentConfig = Get-DisplayConfig
   $inventory = @(Get-MonitorInventory -DisplayConfig $currentConfig)
-  Assert-ManagedMonitorInventory -Inventory $inventory
-  Resolve-MonitorRoleMap -ConfiguredMonitors $configuration.monitors -Inventory $inventory | Out-Null
-  $expected = @(Get-MonitorProfileExpectedState -Name $Name -ConfiguredMonitors $configuration.monitors)
-  $profilePath = Join-Path (Join-Path $InstallRoot "profiles") (
-    Resolve-MonitorProfileFileName -Name $Name
+  Assert-ManagedMonitorInventory -Inventory $inventory -ConfiguredMonitors $configuration.Monitors
+  $roleMap = Resolve-MonitorRoleMap -ConfiguredMonitors $configuration.Monitors -Inventory $inventory
+  $expected = @(Get-MonitorProfileExpectedState -Name $Name `
+    -ConfiguredMonitors $configuration.Monitors -Layout $configuration.Layout)
+  $profileRoot = Get-MonitorProfileDirectory -InstallRoot $InstallRoot -Layout $configuration.Layout
+  $profilePath = Join-Path $profileRoot (
+    Resolve-MonitorProfileFileName -Name $Name -Layout $configuration.Layout
   )
   if (-not (Test-Path -LiteralPath $profilePath -PathType Leaf)) {
     throw "Monitor profile is missing: $profilePath"
@@ -597,7 +725,12 @@ function Invoke-MonitorProfile {
   $profile = Import-Clixml -LiteralPath $profilePath
   Invoke-DisplayConfigValidation -DisplayConfig $profile
   if ($ValidateOnly) {
-    return [pscustomobject]@{ Name = $Name; Valid = $true; Applied = $false }
+    return [pscustomobject]@{
+      Name = $Name
+      Valid = $true
+      Applied = $false
+      Transition = Get-MonitorProfileTransition -Expected $expected -RoleMap $roleMap
+    }
   }
 
   Save-MonitorProfileRollbackState `
@@ -640,10 +773,13 @@ Export-ModuleMember -Function @(
   "Resolve-MonitorProfileFileName",
   "Resolve-MonitorProfileInstallRoot",
   "Get-MonitorProfileDefinition",
+  "Get-MonitorProfileDirectory",
   "Resolve-MonitorRoleMap",
   "Compare-MonitorProfileState",
   "Read-MonitorProfileJsonArray",
   "Initialize-MonitorProfileConfiguration",
+  "Get-MonitorProfileStatus",
+  "Get-MonitorProfileSingleDisplayName",
   "Invoke-MonitorProfile",
   "Invoke-MonitorProfileRollback"
 )
