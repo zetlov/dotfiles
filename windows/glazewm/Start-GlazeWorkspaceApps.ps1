@@ -17,146 +17,8 @@ trap {
   exit 1
 }
 
-function Get-OptionalAppProperty {
-  param(
-    [Parameter(Mandatory = $true)][object]$Application,
-    [Parameter(Mandatory = $true)][string]$Name
-  )
-
-  $property = $Application.PSObject.Properties[$Name]
-  if ($null -eq $property) {
-    return $null
-  }
-  return $property.Value
-}
-
 if ($env:OS -ne "Windows_NT") {
   throw "This startup launcher must run on Windows."
-}
-if (-not (Test-Path -LiteralPath $ConfigPath -PathType Leaf)) {
-  throw "GlazeWM startup configuration is missing: $ConfigPath"
-}
-
-try {
-  $config = Get-Content -LiteralPath $ConfigPath -Raw | ConvertFrom-Json
-} catch {
-  throw "Cannot parse GlazeWM startup configuration: $($_.Exception.Message)"
-}
-
-$modulePath = Join-Path $PSScriptRoot "GlazeWMAutoTile.psm1"
-$auxiliaryModulePath = Join-Path $PSScriptRoot "GlazeWMAuxiliaryWindows.psm1"
-$monitorSyncModulePath = Join-Path $PSScriptRoot "GlazeWMMonitorSync.psm1"
-foreach ($requiredModulePath in @(
-  $modulePath, $auxiliaryModulePath, $monitorSyncModulePath
-)) {
-  if (-not (Test-Path -LiteralPath $requiredModulePath -PathType Leaf)) {
-    throw "GlazeWM helper module is missing: $requiredModulePath"
-  }
-}
-Import-Module $modulePath -Force -ErrorAction Stop
-Import-Module $auxiliaryModulePath -Force -ErrorAction Stop
-Import-Module $monitorSyncModulePath -Force -ErrorAction Stop
-
-$waitSeconds = [int]$config.managerWaitSeconds
-$intervalMilliseconds = [int]$config.launchIntervalMilliseconds
-$workspacePlacementWaitSeconds = [int]$config.workspacePlacementWaitSeconds
-if ($waitSeconds -lt 1 -or $waitSeconds -gt 300) {
-  throw "managerWaitSeconds must be between 1 and 300."
-}
-if ($intervalMilliseconds -lt 0 -or $intervalMilliseconds -gt 10000) {
-  throw "launchIntervalMilliseconds must be between 0 and 10000."
-}
-if (
-  $workspacePlacementWaitSeconds -lt 1 -or
-  $workspacePlacementWaitSeconds -gt 300
-) {
-  throw "workspacePlacementWaitSeconds must be between 1 and 300."
-}
-
-$applications = @($config.applications)
-if ($applications.Count -eq 0) {
-  throw "At least one startup application is required."
-}
-
-$seenProcesses = @{}
-foreach ($app in $applications) {
-  $processName = [string]$app.processName
-  $launchType = [string](Get-OptionalAppProperty `
-    -Application $app `
-    -Name "launchType")
-  if ([string]::IsNullOrWhiteSpace($launchType)) {
-    $launchType = "start-app"
-  }
-  if ($processName -notmatch '^[A-Za-z0-9._ -]+$') {
-    throw "Invalid startup process name: $processName"
-  }
-  if ($launchType -eq "executable") {
-    $pathCandidates = @(Get-OptionalAppProperty `
-      -Application $app `
-      -Name "pathCandidates")
-    if ($pathCandidates.Count -eq 0) {
-      throw "A startup executable has no path candidates: $($app.name)"
-    }
-  } elseif ($launchType -eq "start-app") {
-    $startAppName = [string](Get-OptionalAppProperty `
-      -Application $app `
-      -Name "startAppName")
-    if ([string]::IsNullOrWhiteSpace($startAppName)) {
-      throw "A startup application has an empty Start Apps name."
-    }
-  } else {
-    throw "Unsupported launch type for $($app.name): $launchType"
-  }
-  if ($app.PSObject.Properties.Name -contains "startupWorkspace") {
-    $startupWorkspace = [string](Get-OptionalAppProperty `
-      -Application $app `
-      -Name "startupWorkspace")
-    if (
-      [string]::IsNullOrWhiteSpace($startupWorkspace) -or
-      $startupWorkspace -notmatch '^[A-Za-z0-9._ -]+$'
-    ) {
-      throw "Invalid startup workspace for $($app.name): $startupWorkspace"
-    }
-  }
-
-  $processCommandLinePattern = [string](Get-OptionalAppProperty `
-    -Application $app `
-    -Name "processCommandLinePattern")
-  $matchKey = $processName.ToLowerInvariant() + "|" + $processCommandLinePattern
-  $normalized = $matchKey
-  if ($seenProcesses.ContainsKey($normalized)) {
-    throw "Duplicate startup process name: $processName"
-  }
-  $seenProcesses[$normalized] = $true
-}
-
-$auxiliaryWindows = @($config.auxiliaryWindows)
-foreach ($auxiliary in $auxiliaryWindows) {
-  if ($auxiliary.kind -notin @("obsidian-daily", "todoist-home")) {
-    throw "Unsupported auxiliary window kind: $($auxiliary.kind)"
-  }
-  if ([string]$auxiliary.workspace -notmatch '^[A-Za-z0-9._ -]+$') {
-    throw "Invalid auxiliary workspace: $($auxiliary.workspace)"
-  }
-  if ($auxiliary.kind -eq "obsidian-daily") {
-    if ($auxiliary.processName -ne "Obsidian" -or
-        [string]::IsNullOrWhiteSpace([string]$auxiliary.vault)) {
-      throw "Obsidian daily window needs an Obsidian process and vault."
-    }
-  } elseif ($auxiliary.processName -ne "Todoist") {
-    throw "Todoist Home window needs a Todoist process."
-  }
-}
-
-$deadline = (Get-Date).AddSeconds($waitSeconds)
-while (
-  -not (Get-Process -Name "glazewm" -ErrorAction SilentlyContinue) -and
-  (Get-Date) -lt $deadline
-) {
-  Start-Sleep -Milliseconds 500
-}
-if (-not (Get-Process -Name "glazewm" -ErrorAction SilentlyContinue)) {
-  throw "GlazeWM did not start within $waitSeconds seconds."
 }
 
 $safeRestartToken = [string]$env:DOTFILES_GLAZE_SAFE_RESTART
@@ -180,6 +42,45 @@ if (
   exit 0
 }
 
+$configurationError = $null
+try {
+  Import-Module (Join-Path $PSScriptRoot "GlazeWMStartupConfig.psm1") -Force
+  if (-not $PSBoundParameters.ContainsKey("ConfigPath")) {
+    $ConfigPath = Resolve-GlazeStartupConfigPath -DefaultPath $ConfigPath
+  }
+  $config = Read-GlazeStartupConfig -Path $ConfigPath
+  $plan = Get-GlazeStartupPlan -Config $config
+} catch {
+  $configurationError = $_
+}
+
+$modulePath = Join-Path $PSScriptRoot "GlazeWMAutoTile.psm1"
+$auxiliaryModulePath = Join-Path $PSScriptRoot "GlazeWMAuxiliaryWindows.psm1"
+$monitorSyncModulePath = Join-Path $PSScriptRoot "GlazeWMMonitorSync.psm1"
+foreach ($requiredModulePath in @(
+  $modulePath, $auxiliaryModulePath, $monitorSyncModulePath
+)) {
+  if (-not (Test-Path -LiteralPath $requiredModulePath -PathType Leaf)) {
+    throw "GlazeWM helper module is missing: $requiredModulePath"
+  }
+}
+Import-Module $modulePath -Force -ErrorAction Stop
+Import-Module $auxiliaryModulePath -Force -ErrorAction Stop
+Import-Module $monitorSyncModulePath -Force -ErrorAction Stop
+
+$waitSeconds = if ($null -eq $configurationError) { [int]$config.managerWaitSeconds } else { 90 }
+
+$deadline = (Get-Date).AddSeconds($waitSeconds)
+while (
+  -not (Get-Process -Name "glazewm" -ErrorAction SilentlyContinue) -and
+  (Get-Date) -lt $deadline
+) {
+  Start-Sleep -Milliseconds 500
+}
+if (-not (Get-Process -Name "glazewm" -ErrorAction SilentlyContinue)) {
+  throw "GlazeWM did not start within $waitSeconds seconds."
+}
+
 $monitorSyncScript = Join-Path $PSScriptRoot "Sync-GlazeMonitorLayout.ps1"
 if (-not (Test-Path -LiteralPath $monitorSyncScript -PathType Leaf)) {
   throw "GlazeWM monitor sync script is missing: $monitorSyncScript"
@@ -195,7 +96,18 @@ try {
   )
 }
 
-$startApps = @(Get-StartApps)
+if ($null -ne $configurationError) {
+  throw $configurationError
+}
+$intervalMilliseconds = [int]$config.launchIntervalMilliseconds
+$workspacePlacementWaitSeconds = [int]$config.workspacePlacementWaitSeconds
+$applications = $plan.Applications
+$auxiliaryWindows = $plan.AuxiliaryWindows
+
+$startApps = @()
+if ($applications.Count -gt 0) {
+  $startApps = @(Get-StartApps)
+}
 $launchedApplications = @()
 $failures = @()
 foreach ($app in $applications) {
@@ -229,20 +141,25 @@ foreach ($app in $applications) {
         $arguments = [string](Get-OptionalAppProperty `
           -Application $app `
           -Name "arguments")
-        Start-Process -FilePath $path[0] -ArgumentList $arguments | Out-Null
+        $launch = @{ FilePath = $path[0] }
+        if ($arguments) {
+          $launch.ArgumentList = $arguments
+        }
+        Start-Process @launch | Out-Null
       } else {
-        $startAppName = [string](Get-OptionalAppProperty `
-          -Application $app `
-          -Name "startAppName")
-        $matches = @(
-          $startApps | Where-Object { $_.Name -eq $startAppName }
-        )
+        $startAppId = [string](Get-OptionalAppProperty -Application $app -Name "startAppId")
+        $startAppName = [string](Get-OptionalAppProperty -Application $app -Name "startAppName")
+        $matches = @(if ($startAppId) {
+          $startApps | Where-Object AppID -EQ $startAppId
+        } else {
+          $startApps | Where-Object Name -EQ $startAppName
+        })
         if ($matches.Count -ne 1) {
           throw "Start Apps entry is missing or ambiguous."
         }
         Start-Process `
           -FilePath "explorer.exe" `
-          -ArgumentList "shell:AppsFolder\$($matches[0].AppID)" |
+          -ArgumentList ('"shell:AppsFolder\{0}"' -f $matches[0].AppID) |
           Out-Null
       }
     }
@@ -294,7 +211,7 @@ foreach ($entry in $launchedApplications) {
     -WorkspaceName ([string](Get-OptionalAppProperty `
       -Application $app `
       -Name "startupWorkspace")) `
-    -ExcludedWorkspaceNames @($auxiliaryWindows | Where-Object {
+    -ExcludedWorkspaceNames @($config.auxiliaryWindows | Where-Object {
       $_.processName -eq $app.processName
     } | ForEach-Object { [string]$_.workspace }) `
     -WaitSeconds $workspacePlacementWaitSeconds
@@ -321,24 +238,12 @@ foreach ($auxiliary in $auxiliaryWindows) {
     -WaitSeconds $workspacePlacementWaitSeconds
 }
 
-$workspaceGridWaitSeconds = [int]$config.workspaceGridWaitSeconds
-if ($workspaceGridWaitSeconds -lt 1 -or $workspaceGridWaitSeconds -gt 300) {
-  throw "workspaceGridWaitSeconds must be between 1 and 300."
-}
-foreach ($grid in @($config.workspaceGrids)) {
-  $workspaceName = [string]$grid.workspaceName
-  $processNames = @($grid.processNames | ForEach-Object { [string]$_ })
-  if ([string]::IsNullOrWhiteSpace($workspaceName)) {
-    throw "A workspace grid has an empty workspace name."
-  }
-  if ($processNames.Count -ne 4) {
-    throw "Workspace grid $workspaceName must define exactly four processes."
-  }
+foreach ($grid in $plan.WorkspaceGrids) {
   Invoke-GlazeWorkspaceGrid `
     -GlazeWMPath $GlazeWMPath `
-    -WorkspaceName $workspaceName `
-    -ProcessNames $processNames `
-    -WaitSeconds $workspaceGridWaitSeconds
+    -WorkspaceName ([string]$grid.workspaceName) `
+    -ProcessNames @($grid.processNames) `
+    -WaitSeconds ([int]$config.workspaceGridWaitSeconds)
 }
 
 # Startup app placement can activate a workspace on whichever monitor is

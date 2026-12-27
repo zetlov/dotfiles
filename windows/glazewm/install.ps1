@@ -218,6 +218,32 @@ function Start-HiddenPowerShellScript {
     -PassThru
 }
 
+function Install-GlazeStartupSettingsShortcut {
+  param([string]$ScriptPath)
+
+  if ($ScriptPath -match '["\r\n]') {
+    throw "The startup settings shortcut path contains unsupported characters."
+  }
+  $programs = [Environment]::GetFolderPath([Environment+SpecialFolder]::Programs)
+  $destination = Join-Path $programs "GlazeWM Startup Apps.lnk"
+  $powerShell = Join-Path ([Environment]::SystemDirectory) "WindowsPowerShell\v1.0\powershell.exe"
+  $arguments = '-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $ScriptPath + '"'
+  $shell = New-Object -ComObject WScript.Shell
+  if (Test-Path -LiteralPath $destination -PathType Leaf) {
+    $current = $shell.CreateShortcut($destination)
+    if ($current.TargetPath -eq $powerShell -and $current.Arguments -eq $arguments) {
+      return
+    }
+    throw "A different shortcut already uses the name GlazeWM Startup Apps."
+  }
+  $shortcut = $shell.CreateShortcut($destination)
+  $shortcut.TargetPath = $powerShell
+  $shortcut.Arguments = $arguments
+  $shortcut.WorkingDirectory = Split-Path -Parent $ScriptPath
+  $shortcut.Description = "Configure startup applications and workspace placement"
+  $shortcut.Save()
+}
+
 function Wait-GlazeWMReady {
   param(
     [Parameter(Mandatory = $true)][string]$CliPath,
@@ -293,6 +319,9 @@ $sourceMonitorSyncScript = Join-Path `
 $sourceSurfaceDisplayModule = Join-Path $PSScriptRoot "GlazeSurfaceDisplay.psm1"
 $sourceSurfaceWatcher = Join-Path $PSScriptRoot "Watch-GlazeSurfaceDisplay.ps1"
 $sourceStartupScript = Join-Path $PSScriptRoot "Start-GlazeWorkspaceApps.ps1"
+$sourceStartupConfigModule = Join-Path $PSScriptRoot "GlazeWMStartupConfig.psm1"
+$sourceStartupEditor = Join-Path $PSScriptRoot "Edit-GlazeStartupApps.ps1"
+$sourceStartupPicker = Join-Path $PSScriptRoot "GlazeWMStartupAppPicker.ps1"
 $sourceAuxiliaryModule = Join-Path $PSScriptRoot "GlazeWMAuxiliaryWindows.psm1"
 $sourceStartupConfig = Join-Path $PSScriptRoot "startup-apps.json"
 $sourceZebarInstaller = Join-Path $PSScriptRoot "..\zebar\install.ps1"
@@ -308,6 +337,9 @@ foreach ($sourcePath in @(
   $sourceSurfaceDisplayModule,
   $sourceSurfaceWatcher,
   $sourceStartupScript,
+  $sourceStartupConfigModule,
+  $sourceStartupEditor,
+  $sourceStartupPicker,
   $sourceAuxiliaryModule,
   $sourceStartupConfig,
   $sourceZebarInstaller
@@ -357,6 +389,18 @@ $runtimeDeployments = @(
   [pscustomobject]@{
     Source = $sourceStartupScript
     Destination = Join-Path $RuntimeRoot "Start-GlazeWorkspaceApps.ps1"
+  },
+  [pscustomobject]@{
+    Source = $sourceStartupConfigModule
+    Destination = Join-Path $RuntimeRoot "GlazeWMStartupConfig.psm1"
+  },
+  [pscustomobject]@{
+    Source = $sourceStartupEditor
+    Destination = Join-Path $RuntimeRoot "Edit-GlazeStartupApps.ps1"
+  },
+  [pscustomobject]@{
+    Source = $sourceStartupPicker
+    Destination = Join-Path $RuntimeRoot "GlazeWMStartupAppPicker.ps1"
   },
   [pscustomobject]@{
     Source = $sourceAuxiliaryModule
@@ -713,8 +757,11 @@ try {
     } catch {
       throw "The startup application state is invalid: $startupStatePath"
     }
-    if ([int]$startupState.ApplicationCount -lt 1) {
-      throw "The startup application state contains no applications."
+    if (
+      $startupState.PSObject.Properties.Name -notcontains "ApplicationCount" -or
+      [int]$startupState.ApplicationCount -lt 0
+    ) {
+      throw "The startup application state contains an invalid application count."
     }
     if (
       $startupState.PSObject.Properties.Name -notcontains
@@ -743,6 +790,9 @@ try {
   $state | ConvertTo-Json | Set-Content `
     -LiteralPath (Join-Path $RuntimeRoot "managed-state.json") `
     -Encoding UTF8
+  if ($runStartupApps) {
+    Install-GlazeStartupSettingsShortcut -ScriptPath (Join-Path $RuntimeRoot "Edit-GlazeStartupApps.ps1")
+  }
   $installationSucceeded = $true
 } finally {
   if (-not $installationSucceeded -and $preserveStartedRuntime) {

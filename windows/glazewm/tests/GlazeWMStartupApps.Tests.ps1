@@ -20,7 +20,7 @@ Describe "GlazeWM startup applications" {
   It "validates config and skips applications that are already running" {
     $script = Get-Content -LiteralPath $scriptPath -Raw
 
-    $script | Should -Match "ConvertFrom-Json"
+    $script | Should -Match "Read-GlazeStartupConfig"
     $script | Should -Match "Get-StartApps"
     $script | Should -Match 'Get-CimInstance Win32_Process'
     $script | Should -Match "shell:AppsFolder"
@@ -142,5 +142,141 @@ Describe "GlazeWM startup applications" {
       '[\s\S]*\}\s*catch\s*\{'
     )
     $script | Should -Match 'InitialMonitorSyncError'
+  }
+}
+
+Describe "GlazeWM startup settings" {
+  BeforeAll {
+    $defaults = Join-Path $PSScriptRoot "..\startup-apps.json"
+    $modulePath = Join-Path $PSScriptRoot "..\GlazeWMStartupConfig.psm1"
+    Import-Module $modulePath -Force
+    function New-SettingsFixture {
+      Get-Content -LiteralPath $defaults -Raw | ConvertFrom-Json
+    }
+  }
+
+  It "keeps existing configurations enabled by default" {
+    $plan = Get-GlazeStartupPlan -Config (New-SettingsFixture)
+    $plan.Applications.Count | Should -Be 10
+    $plan.AuxiliaryWindows.Count | Should -Be 2
+  }
+
+  It "disables a child when its parent is off and preserves the child preference" {
+    $config = New-SettingsFixture
+    $obsidian = $config.applications | Where-Object processName -EQ "Obsidian"
+    $obsidian | Add-Member -NotePropertyName enabled -NotePropertyValue $false
+    $plan = Get-GlazeStartupPlan -Config $config
+    $plan.Applications.processName | Should -Not -Contain "Obsidian"
+    $plan.AuxiliaryWindows.kind | Should -Not -Contain "obsidian-daily"
+    $config.auxiliaryWindows.kind | Should -Contain "obsidian-daily"
+
+    $obsidian.enabled = $true
+    (Get-GlazeStartupPlan -Config $config).AuxiliaryWindows.kind |
+      Should -Contain "obsidian-daily"
+  }
+
+  It "allows all applications to be disabled" {
+    $config = New-SettingsFixture
+    foreach ($app in $config.applications) {
+      $app | Add-Member -NotePropertyName enabled -NotePropertyValue $false
+    }
+    $plan = Get-GlazeStartupPlan -Config $config
+    $plan.Applications.Count | Should -Be 0
+    $plan.AuxiliaryWindows.Count | Should -Be 0
+    $plan.WorkspaceGrids.Count | Should -Be 0
+  }
+
+  It "allows an explicitly empty settings file for a user who removed every entry" {
+    $config = New-SettingsFixture
+    $config.applications = @()
+    $plan = Get-GlazeStartupPlan -Config $config
+
+    $plan.Applications.Count | Should -Be 0
+    $plan.AuxiliaryWindows.Count | Should -Be 0
+  }
+
+  It "accepts an enabled application with no startup workspace" {
+    $config = New-SettingsFixture
+    $config.applications[0].PSObject.Properties.Remove("startupWorkspace")
+    $plan = Get-GlazeStartupPlan -Config $config
+    $plan.Applications.Count | Should -Be 10
+    $plan.Applications[0].PSObject.Properties.Name | Should -Not -Contain "startupWorkspace"
+  }
+
+  It "prefers the saved local file and keeps the baseline byte for byte" {
+    $base = Join-Path $TestDrive "startup-apps.json"
+    $local = Join-Path $TestDrive "startup-apps.local.json"
+    Copy-Item -LiteralPath $defaults -Destination $base
+    $before = (Get-FileHash -LiteralPath $base).Hash
+    (Resolve-GlazeStartupConfigPath -DefaultPath $base) | Should -Be $base
+    $config = New-SettingsFixture
+    $config.applications[0].startupWorkspace = "right-top"
+    Save-GlazeStartupConfig -Config $config -Path $local
+    $config.applications[0].startupWorkspace = "3"
+    Save-GlazeStartupConfig -Config $config -Path $local
+
+    (Resolve-GlazeStartupConfigPath -DefaultPath $base) | Should -Be $local
+    (Read-GlazeStartupConfig -Path $local).applications[0].startupWorkspace | Should -Be "3"
+    (Get-FileHash -LiteralPath $base).Hash | Should -Be $before
+  }
+
+  It "rejects invalid edits before replacing the last saved configuration" {
+    $path = Join-Path $TestDrive "settings.json"
+    $config = New-SettingsFixture
+    Save-GlazeStartupConfig -Config $config -Path $path
+    $before = (Get-FileHash -LiteralPath $path).Hash
+    $config.applications[0] | Add-Member -NotePropertyName enabled -NotePropertyValue "false"
+
+    { Save-GlazeStartupConfig -Config $config -Path $path } |
+      Should -Throw "*enabled*boolean*"
+    (Get-FileHash -LiteralPath $path).Hash | Should -Be $before
+  }
+
+  It "runs the actual launcher with a saved empty app list without starting anything" {
+    $runtime = Join-Path $TestDrive "runtime"
+    New-Item -ItemType Directory $runtime | Out-Null
+    $component = Split-Path -Parent $defaults
+    foreach ($name in @("Start-GlazeWorkspaceApps.ps1", "GlazeWMStartupConfig.psm1", "startup-apps.json")) {
+      Copy-Item -LiteralPath (Join-Path $component $name) -Destination $runtime
+    }
+    foreach ($name in @("GlazeWMAutoTile.psm1", "GlazeWMAuxiliaryWindows.psm1")) {
+      Set-Content -LiteralPath (Join-Path $runtime $name) -Value "# No application operations."
+    }
+    Set-Content -LiteralPath (Join-Path $runtime "GlazeWMMonitorSync.psm1") -Value @'
+function Invoke-GlazeWorkspaceMonitorSync { param([string]$GlazeWMPath) }
+'@
+    Set-Content -LiteralPath (Join-Path $runtime "Sync-GlazeMonitorLayout.ps1") -Value @'
+param([switch]$RestartZebar)
+Set-Content -LiteralPath (Join-Path $PSScriptRoot "monitor-sync-ran.txt") -Value "yes"
+'@
+    $wrapper = Join-Path $runtime "Test-Startup.ps1"
+    Set-Content -LiteralPath $wrapper -Value @'
+function Get-Process { param([string]$Name) return $true }
+function Get-StartApps { throw "Start menu lookup should be skipped." }
+function Start-Process { throw "Application launch should be skipped." }
+$env:DOTFILES_GLAZE_SAFE_RESTART = ""
+& (Join-Path $PSScriptRoot "Start-GlazeWorkspaceApps.ps1")
+exit $LASTEXITCODE
+'@
+    $config = New-SettingsFixture
+    $config.applications = @()
+    Save-GlazeStartupConfig -Config $config -Path (Join-Path $runtime "startup-apps.local.json")
+    $powerShell = (Get-Process -Id $PID).Path
+    & $powerShell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $wrapper
+    $LASTEXITCODE | Should -Be 0
+    $state = Get-Content -LiteralPath (Join-Path $runtime "startup-apps-state.json") -Raw |
+      ConvertFrom-Json
+    $state.ApplicationCount | Should -Be 0
+    $state.WorkspaceSynchronized | Should -BeTrue
+    Test-Path -LiteralPath (Join-Path $runtime "startup-apps-error.log") | Should -BeFalse
+
+    $marker = Join-Path $runtime "monitor-sync-ran.txt"
+    Remove-Item -LiteralPath $marker
+    Set-Content -LiteralPath (Join-Path $runtime "startup-apps.local.json") -Value "{invalid"
+    & $powerShell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $wrapper
+    $LASTEXITCODE | Should -Be 1
+    Test-Path -LiteralPath $marker | Should -BeTrue
+    Get-Content -LiteralPath (Join-Path $runtime "startup-apps-error.log") -Raw |
+      Should -Match "Cannot read startup settings"
   }
 }

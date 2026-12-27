@@ -150,6 +150,25 @@ Replacing a widget pack while Zebar is running likewise requires the explicit
 
 ## Application workspaces
 
+Open **GlazeWM Startup Apps** from the Windows Start menu to enable, disable,
+add, or remove applications and choose their startup workspace. Choose
+**No placement** to just launch an application. To add a Start menu entry,
+select the application and choose its running window process or enter its
+executable name.
+
+Save stores the settings in `%LOCALAPPDATA%\dotfiles\glazewm\startup-apps.local.json`.
+They take effect the next time GlazeWM starts, typically at the next sign-in.
+The installer updates the default `startup-apps.json`. The desktop launcher
+uses the local file when it exists. An invalid local file produces a startup
+settings error. The preceding version is available in `startup-apps.local.json.bak`
+after replacing a saved file.
+
+Additional windows have independent switches and workspace choices. They open
+only when their parent application is enabled for startup. Keeping every item
+off is a valid setting.
+
+The desktop defaults are:
+
 - Workspace 1 at login: Zen Browser (Personal profile)
 - Workspace 2: Discord and Spotify
 - Workspace 3: Todoist and Notion Calendar
