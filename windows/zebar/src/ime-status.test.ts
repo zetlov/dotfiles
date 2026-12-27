@@ -3,10 +3,21 @@ import { test } from 'node:test';
 import { parseImeStatus, startImeMonitor } from './ime-status';
 
 test('accepts only the Windows IME probe states', () => {
-  assert.equal(parseImeStatus('kana\r\n'), 'kana');
-  assert.equal(parseImeStatus('direct'), 'direct');
-  assert.equal(parseImeStatus('unknown'), 'unknown');
+  assert.deepEqual(parseImeStatus('{"mode":"kana","profile":"Google 日本語入力"}\r\n'), {
+    mode: 'kana', profile: 'Google 日本語入力',
+  });
+  assert.deepEqual(parseImeStatus('{"mode":"direct","profile":"Google 日本語入力"}'), {
+    mode: 'direct', profile: 'Google 日本語入力',
+  });
+  assert.deepEqual(parseImeStatus('{"mode":"direct","profile":"English"}'), {
+    mode: 'direct', profile: 'English',
+  });
+  assert.deepEqual(parseImeStatus('{"mode":"unknown","profile":null}'), {
+    mode: 'unknown', profile: null,
+  });
   assert.equal(parseImeStatus('garbage'), null);
+  assert.equal(parseImeStatus('null'), null);
+  assert.equal(parseImeStatus('{"mode":"kana","profile":12}'), null);
 });
 
 test('updates the indicator from the probe and clears it on exit', async () => {
@@ -14,18 +25,18 @@ test('updates the indicator from the probe and clears it on exit', async () => {
   let exit = () => {};
   let killed = 0;
   const states: string[] = [];
-  const stop = startImeMonitor(status => states.push(status), async () => ({
+  const stop = startImeMonitor(status => states.push(status.mode), async () => ({
     onStdout(callback) { emit = callback; },
     onExit(callback) { exit = callback; },
     kill() { killed++; },
   }));
   await Promise.resolve();
-  emit('kana');
+  emit('{"mode":"kana","profile":"Google Japanese Input"}');
   emit('invalid');
-  emit('direct');
+  emit('{"mode":"direct","profile":"English"}');
   exit();
   stop();
-  emit('kana');
+  emit('{"mode":"kana","profile":"Google Japanese Input"}');
   assert.deepEqual(states, ['kana', 'direct', 'unknown']);
   assert.equal(killed, 0);
 });

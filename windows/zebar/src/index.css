@@ -255,13 +255,24 @@ button {
 
 .ime-card {
   justify-content: center;
+  gap: 5px;
   min-width: var(--island-height);
-  font-size: 14px;
+  padding: 0 8px;
   font-weight: 600;
 }
 
-.ime-card.ime-active {
+.ime-mode {
+  flex: none;
+  font-size: 14px;
+}
+
+.ime-mode.ime-active {
   color: var(--accent);
+}
+
+.ime-profile {
+  max-width: 132px;
+  font-size: 11px;
 }
 
 .stat-card {

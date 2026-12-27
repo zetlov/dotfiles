@@ -1,4 +1,10 @@
-export type ImeStatus = 'kana' | 'direct' | 'unknown';
+export type ImeMode = 'kana' | 'direct' | 'unknown';
+export interface ImeStatus {
+  readonly mode: ImeMode;
+  readonly profile: string | null;
+}
+
+export const unavailableImeStatus: ImeStatus = { mode: 'unknown', profile: null };
 
 interface ImeProcess {
   kill(): void;
@@ -7,8 +13,19 @@ interface ImeProcess {
 }
 
 export function parseImeStatus(line: string): ImeStatus | null {
-  const status = line.trim();
-  return status === 'kana' || status === 'direct' || status === 'unknown' ? status : null;
+  try {
+    const status: unknown = JSON.parse(line);
+    if (!status || typeof status !== 'object' || !('mode' in status) || !('profile' in status)) {
+      return null;
+    }
+    const { mode, profile } = status;
+    if (mode !== 'kana' && mode !== 'direct' && mode !== 'unknown') return null;
+    if (profile === null) return { mode, profile };
+    if (typeof profile !== 'string' || !profile.trim() || profile.length > 256) return null;
+    return { mode, profile: profile.trim() };
+  } catch {
+    return null;
+  }
 }
 
 export function startImeMonitor(
@@ -33,10 +50,10 @@ export function startImeMonitor(
     });
     started.onExit(() => {
       process = undefined;
-      if (!closed) onStatus('unknown');
+      if (!closed) onStatus(unavailableImeStatus);
     });
   }).catch(() => {
-    if (!closed) onStatus('unknown');
+    if (!closed) onStatus(unavailableImeStatus);
   });
 
   return () => {
