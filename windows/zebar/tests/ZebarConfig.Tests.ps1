@@ -64,14 +64,14 @@ Describe "Zetshell Zebar configuration" {
     $preset.dockToEdge.edge | Assert-Equal "top"
   }
 
-  It "defines a Surface bar bundle without desktop shell privileges" {
+  It "defines a Surface bar bundle with only the IME reader shell privilege" {
     $pack = Get-Content -LiteralPath $packPath -Raw | ConvertFrom-Json
     $widget = @($pack.widgets | Where-Object name -eq "surface-bar")[0]
     $preset = @($widget.presets)[0]
 
     $widget.htmlPath | Assert-Equal "./dist/surface.html"
     $widget.name | Assert-Equal "surface-bar"
-    @($widget.privileges.shellCommands).Count | Assert-Equal 0
+    @($widget.privileges.shellCommands).Count | Assert-Equal 1
     $preset.name | Assert-Equal "internal-monitor"
     $preset.monitorSelection.type | Assert-Equal "name"
     $preset.monitorSelection.match | Assert-Equal "__INTERNAL_MONITOR_NAME__"
@@ -81,10 +81,10 @@ Describe "Zetshell Zebar configuration" {
     $source = Get-Content -LiteralPath $surfaceSourcePath -Raw
     $html = Get-Content -LiteralPath $surfaceHtmlPath -Raw
 
-    foreach ($provider in @("glazewm", "battery", "audio", "date", "network", "systray")) {
+    foreach ($provider in @("glazewm", "battery", "audio", "date", "network")) {
       $source | Assert-Match "${provider}:\s*\{\s*type:\s*'${provider}'"
     }
-    foreach ($provider in @("cpu", "gpu", "memory", "media")) {
+    foreach ($provider in @("cpu", "gpu", "memory", "media", "systray")) {
       $source | Assert-Match -Not "${provider}:\s*\{\s*type:\s*'${provider}'"
     }
     $source | Assert-Match -Not 'monitor-profiles'
@@ -103,8 +103,7 @@ Describe "Zetshell Zebar configuration" {
       "date",
       "media",
       "memory",
-      "network",
-      "systray"
+      "network"
     )) {
       $source | Assert-Match "${provider}:\s*\{\s*type:\s*'${provider}'"
     }
@@ -112,12 +111,38 @@ Describe "Zetshell Zebar configuration" {
     $source | Assert-Match -Not "https?://"
   }
 
-  It "allows only pinned GPU monitoring and managed monitor profile commands" {
+  It "replaces tray icons with the foreground IME indicator in both widgets" {
+    foreach ($path in @($sourcePath, $surfaceSourcePath)) {
+      $source = Get-Content -LiteralPath $path -Raw
+      $source | Assert-Match '<ImeIndicator\s*/>'
+      $source | Assert-Match -Not 'systray|tray-card'
+    }
+  }
+
+  It "allows only the packaged IME reader without extra arguments" {
+    $pack = Get-Content -LiteralPath $packPath -Raw | ConvertFrom-Json
+    $command = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ' +
+      '& "$env:USERPROFILE\.glzr\zebar\zetshell\dist\Watch-ImeStatus.ps1"'
+    foreach ($widget in $pack.widgets) {
+      $rules = @($widget.privileges.shellCommands | Where-Object {
+        $_.argsRegex -match 'Watch-ImeStatus'
+      })
+      $rules.Count | Assert-Equal 1
+      $rules[0].program | Assert-Equal (
+        "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
+      )
+      $command | Assert-Match $rules[0].argsRegex
+      "$command; exit" | Assert-Match -Not $rules[0].argsRegex
+      $command.Replace("Watch-ImeStatus", "Other") | Assert-Match -Not $rules[0].argsRegex
+    }
+  }
+
+  It "allows pinned GPU monitoring, monitor profile commands, and the IME reader" {
     $pack = Get-Content -LiteralPath $packPath -Raw | ConvertFrom-Json
     $widget = @($pack.widgets)[0]
     $commands = @($widget.privileges.shellCommands)
 
-    $commands.Count | Assert-Equal 3
+    $commands.Count | Assert-Equal 4
     $commands[0].program | Assert-Equal "C:\Windows\System32\nvidia-smi.exe"
     $commands[0].argsRegex | Assert-Equal (
       '^--query-gpu=utilization\.gpu,temperature\.gpu ' +

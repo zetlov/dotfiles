@@ -1,4 +1,5 @@
 import './index.css';
+import { ImeIndicator } from './ime-indicator';
 import {
   Battery,
   BatteryCharging,
@@ -33,7 +34,6 @@ const providers = zebar.createProviderGroup({
   },
   glazewm: { type: 'glazewm' },
   network: { type: 'network', refreshInterval: 7000 },
-  systray: { type: 'systray' },
 });
 
 function SurfaceApp() {
@@ -82,28 +82,7 @@ function SurfaceApp() {
       </div>
 
       <section class="cluster right-cluster">
-        <Show when={output.systray?.icons.length}>
-          <div class="island tray-card">
-            <For each={output.systray?.icons ?? []}>
-              {icon => (
-                <button
-                  class="icon-button tray-button"
-                  onClick={event => {
-                    event.preventDefault();
-                    output.systray?.onLeftClick(icon.id);
-                  }}
-                  onContextMenu={event => {
-                    event.preventDefault();
-                    output.systray?.onRightClick(icon.id);
-                  }}
-                  title={icon.tooltip}
-                >
-                  <img src={icon.iconUrl} alt="" />
-                </button>
-              )}
-            </For>
-          </div>
-        </Show>
+        <ImeIndicator />
 
         <Show when={output.battery}>
           {battery => (

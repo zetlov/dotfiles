@@ -253,20 +253,15 @@ button {
   font-weight: 500;
 }
 
-.tray-card {
-  gap: 2px;
-  padding: 0 4px;
+.ime-card {
+  justify-content: center;
+  min-width: var(--island-height);
+  font-size: 14px;
+  font-weight: 600;
 }
 
-.tray-button {
-  border-radius: 8px;
-  height: 26px;
-  width: 26px;
-}
-
-.tray-button img {
-  height: 16px;
-  width: 16px;
+.ime-card.ime-active {
+  color: var(--accent);
 }
 
 .stat-card {

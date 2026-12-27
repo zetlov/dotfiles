@@ -11,7 +11,8 @@ The first version includes:
 - GlazeWM workspaces with click-to-focus actions
 - a truly centered two-tier date and `HH:mm:ss` clock
 - Windows media controls with Lucide icons and playback progress
-- system tray icons and native context menus
+- foreground input state with `あ` for Japanese IME on, `A` for direct
+  input, and `—` when the state is unavailable
 - CPU and memory usage plus NVIDIA GPU usage and core temperature
 - network status and SSID
 - output volume with click-to-mute and mouse-wheel adjustment
@@ -20,8 +21,8 @@ The first version includes:
 
 The Surface profile uses a separate lightweight bundle. It keeps numeric
 GlazeWM workspaces, the centered date and clock, battery, network, audio, and
-the system tray. It does not initialize CPU, memory, GPU, media, or monitor
-profile providers and has no shell-command privileges.
+the same IME indicator. Its only shell command is the packaged IME reader.
+The reader checks the focused window every 300 ms without intercepting keys.
 
 Arch-specific package updates and the Quickshell notification center are not
 shown. They do not have equivalent Zebar providers.
