@@ -911,19 +911,77 @@ function Invoke-ZebarAppBarPositionRefresh {
   }
 }
 
+$script:NextZebarRecovery = [datetime]::MinValue
+
+function Test-ZebarDesktopPack {
+  $packPath = Join-Path $env:USERPROFILE ".glzr\zebar\zetshell\zpack.json"
+  $pack = Get-Content -LiteralPath $packPath -Raw | ConvertFrom-Json
+  return (
+    $pack.name -eq "zetshell" -and @($pack.widgets).Count -eq 1 -and
+    $pack.widgets[0].name -eq "bar" -and
+    $pack.widgets[0].presets.name -contains "primary-monitor"
+  )
+}
+
+function Restore-MissingZebarWidget {
+  param([object]$Runtime, [int]$ExpectedReservedTop)
+
+  # Zebar 3.3.1 can leave only its single-instance window after losing the bar.
+  $path = Join-Path $env:ProgramFiles "glzr.io\Zebar\zebar.exe"
+  if (
+    $Runtime.MainWindowTitle -ne "com.glzr.zebar-siw" -or
+    -not $Runtime.Responding -or $Runtime.Path -ne $path -or
+    [datetime]::UtcNow -lt $script:NextZebarRecovery
+  ) { return }
+
+  $profileMutex = New-Object System.Threading.Mutex `
+    -ArgumentList $false, "Local\DotfilesMonitorProfileSwitch"
+  $acquired = $false
+  try {
+    try {
+      $acquired = $profileMutex.WaitOne(0)
+    } catch [Threading.AbandonedMutexException] {
+      $acquired = $true
+    }
+    if (-not $acquired) { return }
+
+    # Focus events can arrive in bursts while the widget is being recreated.
+    $script:NextZebarRecovery = [datetime]::UtcNow.AddSeconds(30)
+    if (-not (Test-ZebarDesktopPack)) { return }
+    $listener = Get-ZebarListener
+    if ($null -eq $listener -or $listener.OwningProcess -ne $Runtime.Id) { return }
+    $current = @(Get-Process -Name "zebar" -ErrorAction SilentlyContinue)
+    if (
+      $current.Count -ne 1 -or $current[0].Id -ne $Runtime.Id -or
+      $current[0].MainWindowTitle -ne $Runtime.MainWindowTitle -or
+      (Get-PrimaryReservedTop) -ge $ExpectedReservedTop
+    ) { return }
+    Start-GlazeZebarPrimaryPreset -ZebarPath $path -TimeoutSeconds 5 `
+      -ExpectedReservedTop $ExpectedReservedTop | Out-Null
+  } finally {
+    if ($acquired) { $profileMutex.ReleaseMutex() }
+    $profileMutex.Dispose()
+  }
+}
+
 function Repair-GlazeZebarReservation {
   [CmdletBinding()]
   param([ValidateRange(1, 200)][int]$ExpectedReservedTop = 42)
 
   if ((Get-PrimaryReservedTop) -ge $ExpectedReservedTop) { return }
 
-  $bar = Get-Process -Name "zebar" -ErrorAction SilentlyContinue |
+  $processes = @(Get-Process -Name "zebar" -ErrorAction SilentlyContinue)
+  $bar = $processes |
     Where-Object {
       $_.Responding -and
       $_.MainWindowHandle -ne [IntPtr]::Zero -and
       $_.MainWindowTitle -eq "Zebar - zetshell / bar"
     } |
     Select-Object -First 1
+  if ($null -eq $bar -and $processes.Count -eq 1) {
+    Restore-MissingZebarWidget -Runtime $processes[0] -ExpectedReservedTop $ExpectedReservedTop
+    return
+  }
   if (
     $null -ne $bar -and
     (Test-ZebarWindowAlignedWithPrimary -Bar $bar -ExpectedHeight $ExpectedReservedTop)

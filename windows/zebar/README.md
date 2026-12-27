@@ -60,6 +60,13 @@ loses its work-area reservation, monitor sync refreshes `ABM_QUERYPOS` and
 helper also checks the desktop reservation on startup and on monitor or
 window events, and repairs a lost reservation when the existing bar still
 matches the primary display.
+If the desktop bar disappears and only Zebar's single-instance window remains,
+the next GlazeWM event can reopen the primary preset. This also applies when
+the widget was closed manually. Recovery requires a single responding Zebar
+process that owns port 6124 and the installed desktop pack. It skips active
+monitor-profile switches and limits attempts to once every 30 seconds.
+It never closes a widget or restarts the runtime.
+
 The installer writes `zpack.json` as UTF-8 without a BOM; Zebar may fail to
 discover a pack whose JSON starts with a BOM. A visible widget and its asset
 server can belong to separate Zebar processes, so runtime validation checks

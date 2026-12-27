@@ -726,6 +726,80 @@ if ($Arguments -join " " -eq "command wm-reload-config") {
     Should -Invoke Start-Process -ModuleName GlazeWMMonitorSync -Times 0
   }
 
+  It "restores a missing desktop widget once on the existing asset server" {
+    InModuleScope GlazeWMMonitorSync {
+      $script:NextZebarRecovery = [datetime]::MinValue
+      $runtime = [pscustomobject]@{
+        Id = 555
+        Path = Join-Path $env:ProgramFiles "glzr.io\Zebar\zebar.exe"
+        Responding = $true
+        MainWindowTitle = "com.glzr.zebar-siw"
+        MainWindowHandle = [IntPtr]123
+      }
+      Mock Get-PrimaryReservedTop { 0 }
+      Mock Get-Process { $runtime }
+      Mock Get-Content {
+        '{"name":"zetshell","widgets":[{"name":"bar","presets":[{"name":"primary-monitor"}]}]}'
+      } -ParameterFilter { $LiteralPath -like "*\zetshell\zpack.json" }
+      Mock Get-ZebarListener { [pscustomobject]@{ OwningProcess = 555 } }
+      Mock Start-GlazeZebarPrimaryPreset {}
+      Mock Close-GlazeZebarWidget { throw "Unexpected widget close" }
+
+      Repair-GlazeZebarReservation
+      Repair-GlazeZebarReservation
+
+      Should -Invoke Start-GlazeZebarPrimaryPreset -Exactly -Times 1 -ParameterFilter {
+        $ZebarPath -eq $runtime.Path -and $ExpectedReservedTop -eq 42
+      }
+      Should -Invoke Close-GlazeZebarWidget -Times 0
+    }
+  }
+
+  It "skips missing widget recovery for <Reason>" -ForEach @(
+    @{ Reason = "a Surface pack"; Widget = "surface-bar"; Owner = 555 }
+    @{ Reason = "a different listener"; Widget = "bar"; Owner = 556 }
+    @{ Reason = "no listener"; Widget = "bar"; Owner = 0 }
+    @{ Reason = "a restored reservation"; Widget = "bar"; Owner = 555 }
+    @{ Reason = "a second Zebar process"; Widget = "bar"; Owner = 555 }
+  ) {
+    InModuleScope GlazeWMMonitorSync -Parameters @{
+      Widget = $Widget; Owner = $Owner; Reason = $Reason
+    } {
+      param($Widget, $Owner, $Reason)
+      $script:NextZebarRecovery = [datetime]::MinValue
+      $probe = @{ Checked = $false }
+      Mock Get-PrimaryReservedTop {
+        if ($probe.Checked -and $Reason -eq "a restored reservation") { return 42 }
+        return 0
+      }
+      Mock Get-Process {
+        [pscustomobject]@{
+          Id = 555
+          Path = Join-Path $env:ProgramFiles "glzr.io\Zebar\zebar.exe"
+          Responding = $true
+          MainWindowTitle = "com.glzr.zebar-siw"
+          MainWindowHandle = [IntPtr]123
+        }
+        if ($probe.Checked -and $Reason -eq "a second Zebar process" -and $Name -eq "zebar") {
+          [pscustomobject]@{ Id = 777 }
+        }
+      }
+      Mock Get-Content {
+        '{"name":"zetshell","widgets":[{"name":"' + $Widget + '","presets":[{"name":"primary-monitor"}]}]}'
+      } -ParameterFilter { $LiteralPath -like "*\zetshell\zpack.json" }
+      Mock Get-ZebarListener {
+        $probe.Checked = $true
+        if ($Owner) { [pscustomobject]@{ OwningProcess = $Owner } }
+      }
+      Mock Start-GlazeZebarPrimaryPreset {}
+
+      Repair-GlazeZebarReservation
+
+      $probe.Checked | Should -Be ($Widget -eq "bar")
+      Should -Invoke Start-GlazeZebarPrimaryPreset -Times 0
+    }
+  }
+
   It "repairs the visible desktop bar when its reserved area is missing" {
     InModuleScope GlazeWMMonitorSync {
       $reservation = @{ Top = 0 }
