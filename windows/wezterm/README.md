@@ -11,8 +11,9 @@ panes, zero padding, a steady bar cursor, a bottom tab bar, and no title bar.
 Windows Acrylic blur is intentionally disabled so unfocused windows retain the
 same background opacity. Zsh switches the cursor to a steady block in vi
 command mode and back to a bar in insert mode. Neovim uses a block in normal
-and visual modes and a thin bar while inserting. New windows open in the
-`archlinux` WSL domain by default. On Arch,
+and visual modes and a thin bar while inserting. New windows on Windows open
+in the first detected WSL domain, excluding Docker Desktop distributions.
+Without a usable WSL domain, WezTerm keeps its native default shell. On Arch,
 Zetshell can override Kitty colors with a generated host-local theme. That file
 is not currently present and is not loaded by the Windows WezTerm config;
 dynamic theme synchronization can be added separately.

@@ -69,11 +69,14 @@ Context "Version-controlled terminal appearance" {
     }
   }
 
-  It "hides the title bar and opens the Arch Linux WSL domain by default" {
+  It "hides the title bar and discovers available WSL domains on Windows" {
     $config = Get-Content -LiteralPath $configPath -Raw
 
     Assert-Matches $config "window_decorations\s*=\s*['`"]RESIZE['`"]"
-    Assert-Matches $config "default_domain\s*=\s*['`"]WSL:archlinux['`"]"
+    Assert-Matches $config "wezterm\.default_wsl_domains\(\)"
+    if ($config -match 'default_domain\s*=\s*"WSL:archlinux"') {
+      throw "The default domain must not require a machine-specific WSL name."
+    }
   }
 }
 

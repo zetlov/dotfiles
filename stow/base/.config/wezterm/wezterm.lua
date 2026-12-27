@@ -2,7 +2,14 @@ local wezterm = require("wezterm")
 
 local config = wezterm.config_builder()
 
-config.default_domain = "WSL:archlinux"
+if wezterm.target_triple:find("windows") then
+	for _, domain in ipairs(wezterm.default_wsl_domains()) do
+		if not domain.distribution:match("^docker%-desktop") then
+			config.default_domain = domain.name
+			break
+		end
+	end
+end
 
 config.font = wezterm.font_with_fallback({
 	"JetBrainsMono Nerd Font",
