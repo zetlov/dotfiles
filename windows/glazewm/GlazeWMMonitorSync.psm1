@@ -715,6 +715,8 @@ using System;
 using System.Runtime.InteropServices;
 
 public static class ZebarAppBarInterop {
+  public const uint Register = 0;
+  public const uint Unregister = 1;
   public const uint TopEdge = 1;
   public const uint QueryPosition = 2;
   public const uint SetPosition = 3;
@@ -911,6 +913,54 @@ function Invoke-ZebarAppBarPositionRefresh {
   }
 }
 
+function Set-ZebarAppBarRegistration {
+  param([IntPtr]$WindowHandle, [bool]$Registered)
+
+  Initialize-ZebarAppBarInterop
+  $data = New-Object ZebarAppBarInterop+AppBarData
+  $data.Size = [Runtime.InteropServices.Marshal]::SizeOf($data)
+  $data.Window = $WindowHandle
+  # Zebar 3.3.1 registers its widget with a zero callback message.
+  $message = if ($Registered) {
+    [ZebarAppBarInterop]::Register
+  } else {
+    [ZebarAppBarInterop]::Unregister
+  }
+  return [ZebarAppBarInterop]::SHAppBarMessage($message, [ref]$data) -ne [UIntPtr]::Zero
+}
+
+function Restore-ZebarPrimaryReservation {
+  param([object]$Bar, [int]$ExpectedReservedTop)
+
+  Invoke-ZebarAppBarPositionRefresh -Bar $Bar -ExpectedReservedTop $ExpectedReservedTop |
+    Out-Null
+  $reservedTop = Get-PrimaryReservedTop
+  if ($reservedTop -ge $ExpectedReservedTop) { return $reservedTop }
+
+  # Setting the position can leave the work area unchanged if the Shell
+  # no longer has an AppBar entry for this window.
+  $windowHandle = $Bar.MainWindowHandle
+  if (-not (Set-ZebarAppBarRegistration -WindowHandle $windowHandle -Registered $true)) {
+    return Get-PrimaryReservedTop
+  }
+
+  $restored = $false
+  try {
+    Invoke-ZebarAppBarPositionRefresh -Bar $Bar -ExpectedReservedTop $ExpectedReservedTop |
+      Out-Null
+    $reservedTop = Get-PrimaryReservedTop
+    $restored = $reservedTop -ge $ExpectedReservedTop
+    return $reservedTop
+  } finally {
+    if (
+      -not $restored -and
+      -not (Set-ZebarAppBarRegistration -WindowHandle $windowHandle -Registered $false)
+    ) {
+      throw "Windows did not remove the unsuccessful Zebar AppBar registration."
+    }
+  }
+}
+
 $script:NextZebarRecovery = [datetime]::MinValue
 
 function Test-ZebarDesktopPack {
@@ -986,9 +1036,8 @@ function Repair-GlazeZebarReservation {
     $null -ne $bar -and
     (Test-ZebarWindowAlignedWithPrimary -Bar $bar -ExpectedHeight $ExpectedReservedTop)
   ) {
-    Invoke-ZebarAppBarPositionRefresh -Bar $bar -ExpectedReservedTop $ExpectedReservedTop |
-      Out-Null
-    if ((Get-PrimaryReservedTop) -lt $ExpectedReservedTop) {
+    $reservedTop = Restore-ZebarPrimaryReservation -Bar $bar -ExpectedReservedTop $ExpectedReservedTop
+    if ($reservedTop -lt $ExpectedReservedTop) {
       throw "Windows did not restore the Zebar work-area reservation."
     }
   }
@@ -1089,12 +1138,10 @@ function Start-GlazeZebarPrimaryPreset {
         -Bar $bar `
         -ExpectedHeight $ExpectedReservedTop)
     ) {
-      Invoke-ZebarAppBarPositionRefresh `
+      $reservedTop = Restore-ZebarPrimaryReservation `
         -Bar $bar `
-        -ExpectedReservedTop $ExpectedReservedTop |
-        Out-Null
+        -ExpectedReservedTop $ExpectedReservedTop
       $reservationRefreshAttempted = $true
-      $reservedTop = Get-PrimaryReservedTop
     }
   } while (
     (
@@ -1169,11 +1216,9 @@ function Ensure-GlazeZebar {
       }
     }
     if ($windowAligned) {
-      Invoke-ZebarAppBarPositionRefresh `
+      $reservedTop = Restore-ZebarPrimaryReservation `
         -Bar $existingBar `
-        -ExpectedReservedTop $ExpectedReservedTop |
-        Out-Null
-      $reservedTop = Get-PrimaryReservedTop
+        -ExpectedReservedTop $ExpectedReservedTop
       if ($reservedTop -eq $ExpectedReservedTop) {
         return [pscustomobject]@{
           ProcessId = $existingBar.Id

@@ -60,6 +60,10 @@ loses its work-area reservation, monitor sync refreshes `ABM_QUERYPOS` and
 helper also checks the desktop reservation on startup and on monitor or
 window events, and repairs a lost reservation when the existing bar still
 matches the primary display.
+If refreshing its position leaves the work area unchanged, the helper tries
+to register the existing bar window with the Windows Shell again. It verifies
+the work area after retrying and removes any new registration that did not
+restore the reservation.
 If the desktop bar disappears and only Zebar's single-instance window remains,
 the next GlazeWM event can reopen the primary preset. This also applies when
 the widget was closed manually. Recovery requires a single responding Zebar

@@ -839,6 +839,58 @@ if ($Arguments -join " " -eq "command wm-reload-config") {
     }
   }
 
+  It "re-registers a desktop AppBar when refreshing its position has no effect" {
+    InModuleScope GlazeWMMonitorSync {
+      $state = @{ Registered = $false; Top = 0 }
+      Mock Get-PrimaryReservedTop { $state.Top }
+      Mock Get-Process {
+        [pscustomobject]@{
+          Responding = $true
+          MainWindowTitle = "Zebar - zetshell / bar"
+          MainWindowHandle = [IntPtr]12345
+        }
+      }
+      Mock Test-ZebarWindowAlignedWithPrimary { $true }
+      Mock Invoke-ZebarAppBarPositionRefresh {
+        if ($state.Registered) { $state.Top = 42 }
+      }
+      Mock Set-ZebarAppBarRegistration {
+        $state.Registered = $Registered
+        return $true
+      }
+
+      Repair-GlazeZebarReservation
+
+      $state.Top | Should -Be 42
+      Should -Invoke Invoke-ZebarAppBarPositionRefresh -Exactly -Times 2
+      Should -Invoke Set-ZebarAppBarRegistration -Exactly -Times 1 -ParameterFilter {
+        $WindowHandle -eq [IntPtr]12345 -and $Registered
+      }
+    }
+  }
+
+  It "only removes AppBar registrations created by a failed repair" -ForEach @(
+    @{ NewRegistration = $true; RemovalCount = 1 }
+    @{ NewRegistration = $false; RemovalCount = 0 }
+  ) {
+    InModuleScope GlazeWMMonitorSync -Parameters @{
+      NewRegistration = $NewRegistration
+      RemovalCount = $RemovalCount
+    } {
+      Mock Get-PrimaryReservedTop { 0 }
+      Mock Invoke-ZebarAppBarPositionRefresh {}
+      Mock Set-ZebarAppBarRegistration { -not $Registered -or $NewRegistration }
+
+      Restore-ZebarPrimaryReservation `
+        -Bar ([pscustomobject]@{ MainWindowHandle = [IntPtr]12345 }) `
+        -ExpectedReservedTop 42 | Should -Be 0
+
+      Should -Invoke Set-ZebarAppBarRegistration -Exactly -Times $RemovalCount -ParameterFilter {
+        -not $Registered
+      }
+    }
+  }
+
   It "leaves a Surface widget or a misaligned desktop bar alone" {
     InModuleScope GlazeWMMonitorSync {
       Mock Get-PrimaryReservedTop { 0 }
