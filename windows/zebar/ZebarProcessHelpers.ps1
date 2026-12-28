@@ -3,6 +3,7 @@ function Get-ZetshellGpuMonitorCommandLines {
   $arguments = @(
     "--query-gpu=utilization.gpu,temperature.gpu --format=csv,noheader,nounits --id=0 --loop-ms=2000"
     "--query-gpu=utilization.gpu --format=csv,noheader,nounits --id=0 --loop-ms=2000"
+    "--query-gpu=utilization.gpu,temperature.gpu,memory.used,memory.total,power.draw,power.limit --format=csv,noheader,nounits --id=0 --loop-ms=2000"
   )
 
   return @($arguments | ForEach-Object {

@@ -1,7 +1,15 @@
 import './index.css';
+import { invoke } from '@tauri-apps/api/core';
+import { createAgentBar } from './agent-bar';
+import { createPeek, PeekPanel, trackUsage, Usage } from './peek';
 import { ImeIndicator } from './ime-indicator';
 import {
+  Bell,
   Cable,
+  Cloud,
+  CloudRain,
+  Moon,
+  Sun,
   Cpu,
   Gpu,
   MemoryStick,
@@ -10,23 +18,26 @@ import {
   Play,
   SkipBack,
   SkipForward,
+  SlidersHorizontal,
   Volume2,
   VolumeX,
   Wifi,
   WifiOff,
 } from 'lucide-solid';
-import { createSignal, For, onCleanup, onMount, Show } from 'solid-js';
+import { createSignal, For, Match, Switch, onCleanup, onMount, Show } from 'solid-js';
 import { createStore } from 'solid-js/store';
 import { render } from 'solid-js/web';
 import * as zebar from 'zebar';
 import {
   clampPercent,
+  getFocusedApp,
   getMediaProgress,
   getMediaText,
   getNetworkPresentation,
   sortWorkspaces,
 } from './view-model';
-import { startGpuMonitor } from './gpu-monitor';
+import { createInfoLink } from './panel-link';
+import { startGpuMonitor, type GpuMetrics } from './gpu-monitor';
 import {
   applyMonitorProfile,
   monitorProfiles,
@@ -51,31 +62,65 @@ const providers = zebar.createProviderGroup({
   glazewm: { type: 'glazewm' },
   media: { type: 'media' },
   memory: { type: 'memory', refreshInterval: 2000 },
-  network: { type: 'network', refreshInterval: 7000 },
+  network: { type: 'network', refreshInterval: 2000 },
+  weather: { type: 'weather', refreshInterval: 1800000 },
 });
 
 function App() {
   const [output, setOutput] = createStore(providers.outputMap);
-  const [gpuMetrics, setGpuMetrics] = createSignal<{
-    readonly temperature: number;
-    readonly usage: number;
-  } | null>(null);
+  const [gpuMetrics, setGpuMetrics] = createSignal<GpuMetrics | null>(null);
   const [pendingMonitorProfile, setPendingMonitorProfile] =
     createSignal<MonitorProfileName | null>(null);
   const [monitorProfileError, setMonitorProfileError] =
     createSignal<string | null>(null);
   const [monitorStatus, setMonitorStatus] = createSignal<MonitorProfileStatus | null>(null);
   providers.onOutput(outputMap => setOutput(outputMap));
-  onCleanup(startGpuMonitor(
-    setGpuMetrics,
-    (program, args) => zebar.shellSpawn(program, [...args]),
-  ));
+  const stopGpu = startGpuMonitor(setGpuMetrics, async (program, args) => {
+    const child = await zebar.shellSpawn(program, [...args]);
+    return {
+      ...child,
+      // Zebar 3.3.1 expects pid rather than the JS wrapper's processId.
+      kill: () => void invoke('shell_kill', { pid: child.processId })
+        .catch(() => console.warn('GPU monitor cleanup failed')),
+    };
+  });
+  window.addEventListener('pagehide', stopGpu, { once: true });
+  onCleanup(() => {
+    window.removeEventListener('pagehide', stopGpu);
+    stopGpu();
+  });
   const refreshMonitorStatus = async () => {
     setMonitorStatus(await probeMonitorProfiles(
       (program, args) => zebar.shellExec(program, [...args]),
     ));
   };
   onMount(() => void refreshMonitorStatus());
+
+  const peek = createPeek(() => output.audio?.defaultPlaybackDevice);
+  const agents = createAgentBar(() => output.glazewm);
+  const cpuHistory = trackUsage(() => output.cpu?.usage);
+  const gpuHistory = trackUsage(() => gpuMetrics()?.usage);
+  const ramHistory = trackUsage(() => output.memory?.usage);
+
+  const [systemError, setSystemError] = createSignal(false);
+  const toggleSystem = createInfoLink('system', () => ({
+    cpu: output.cpu?.usage ?? null,
+    cores: output.cpu?.physicalCoreCount ?? null,
+    threads: output.cpu?.logicalCoreCount ?? null,
+    gpu: gpuMetrics(),
+    ram: output.memory?.usage ?? null,
+    used: output.memory?.usedMemory ?? null,
+    total: output.memory?.totalMemory ?? null,
+    cpuHistory: cpuHistory(), gpuHistory: gpuHistory(), ramHistory: ramHistory(),
+  }), () => setSystemError(true));
+
+  const [notificationsError, setNotificationsError] = createSignal(false);
+  const toggleNotifications = createInfoLink('notifications', () => 'ready', () => setNotificationsError(true));
+
+  const [controlsError, setControlsError] = createSignal(false);
+  const toggleControls = createInfoLink('controls', () => getNetworkPresentation(
+    output.network?.defaultInterface?.type, output.network?.defaultGateway?.ssid,
+  ).label, () => setControlsError(true));
 
   const adjustVolume = (delta: number) => {
     const volume = output.audio?.defaultPlaybackDevice?.volume;
@@ -101,7 +146,7 @@ function App() {
   };
 
   return (
-    <main class="bar-shell">
+    <main class="bar-shell desktop">
       <section class="cluster left-cluster">
         <Show when={output.glazewm}>
           {glazewm => (
@@ -110,6 +155,7 @@ function App() {
                 {workspace => (
                   <button
                     class="workspace-button"
+                    {...peek.trigger({ workspace: workspace.name })}
                     classList={{
                       displayed: workspace.isDisplayed,
                       focused: workspace.hasFocus,
@@ -156,9 +202,43 @@ function App() {
           </div>
         )}</Show>
 
+        <Show when={output.weather}>
+          {weather => (
+            <span class="island weather-card" {...peek.trigger('weather')} tabIndex={0}>
+              <Switch fallback={<Cloud size={14} />}>
+                <Match when={weather().status === 'clear_day'}><Sun size={14} /></Match>
+                <Match when={weather().status === 'clear_night'}><Moon size={14} /></Match>
+                <Match when={weather().status.includes('rain')}><CloudRain size={14} /></Match>
+              </Switch>
+              {Math.round(weather().celsiusTemp)}°C
+            </span>
+          )}
+        </Show>
+
+        <agents.Badges />
+        <Show when={getFocusedApp(output.glazewm?.focusedContainer)}>
+          {app => <span class="app-name ellipsis" title={app()}>{app()}</span>}
+        </Show>
+      </section>
+
+      <section
+        class="cluster clock-card"
+        onMouseLeave={peek.closeWeek}
+        onKeyDown={event => { if (event.key === 'Escape') peek.show(undefined); }}
+      >
+        <button
+          class="calendar-trigger"
+          aria-label="Show this week"
+          onClick={() => peek.show(peek.active() === 'week' ? undefined : 'week')}
+          onBlur={peek.closeWeek}
+        >
+          <span class="clock-time">{output.clock?.formatted ?? '--:--:--'}</span>
+          <span class="clock-divider" aria-hidden="true" />
+          <span class="clock-date">{output.date?.formatted ?? '----/--/--'}</span>
+        </button>
         <Show when={output.media?.currentSession}>
           {session => (
-            <div class="island media-card">
+            <div class="island media-card" classList={{ playing: session().isPlaying }}>
               <div class="media-controls">
                 <button
                   class="icon-button media-control"
@@ -188,7 +268,7 @@ function App() {
                 </button>
               </div>
               <div class="media-copy">
-                <span class="media-text">
+                <span class="media-text" title={getMediaText(session().title, session().artist)}>
                   {getMediaText(session().title, session().artist)}
                 </span>
                 <span class="media-progress" aria-hidden="true">
@@ -206,21 +286,47 @@ function App() {
             </div>
           )}
         </Show>
+        <Show when={!peek.feedback() && !peek.active()}><agents.Detail /></Show>
+        <PeekPanel
+          peek={peek}
+          device={output.audio?.defaultPlaybackDevice}
+          network={output.network}
+          wm={output.glazewm}
+        >
+          <Match when={peek.active() === 'weather' && output.weather}>
+            {weather => <>
+              <strong>{Math.round(weather().celsiusTemp)}°C</strong>
+              {weather().status.replaceAll('_', ' ')}
+            </>}
+          </Match>
+          <Match when={peek.active() === 'CPU'}>
+            <Usage label="CPU" history={cpuHistory()}
+              info={`${output.cpu?.physicalCoreCount ?? '—'} cores · ${output.cpu?.logicalCoreCount ?? '—'} threads`} />
+          </Match>
+          <Match when={peek.active() === 'GPU'}>
+            <Usage label="GPU" history={gpuHistory()}
+              info={`${gpuMetrics()?.usage}% · ${gpuMetrics()?.temperature}°C`} />
+          </Match>
+          <Match when={peek.active() === 'RAM' && output.memory}>
+            {ram => <Usage label="RAM" history={ramHistory()}
+              info={`${(ram().usedMemory / 2 ** 30).toFixed(1)} / ${(ram().totalMemory / 2 ** 30).toFixed(1)} GiB`} />}
+          </Match>
+        </PeekPanel>
       </section>
-
-      <div class="island clock-card">
-        <span class="clock-time">{output.clock?.formatted ?? '--:--:--'}</span>
-        <span class="clock-divider" aria-hidden="true" />
-        <span class="clock-date">{output.date?.formatted ?? '----/--/--'}</span>
-      </div>
 
       <section class="cluster right-cluster">
         <ImeIndicator />
 
-        <div class="island stat-card">
+        <button class="island stat-card" aria-label="System monitor" aria-haspopup="dialog"
+          title={systemError() ? 'Panel unavailable · retry' : 'System monitor'}
+          onClick={event => {
+            setSystemError(false);
+            void toggleSystem(event.currentTarget);
+          }}
+        >
           <span
             class="metric"
-            title="CPU usage"
+            {...peek.trigger('CPU')}
             aria-label={`CPU ${clampPercent(output.cpu?.usage ?? 0)} percent`}
           >
             <Cpu size={13} />
@@ -232,7 +338,7 @@ function App() {
               <>
                 <span
                   class="metric"
-                  title="GPU usage and temperature"
+                  {...peek.trigger('GPU')}
                   aria-label={
                     `GPU ${metrics().usage} percent, ` +
                     `${metrics().temperature} degrees Celsius`
@@ -247,13 +353,13 @@ function App() {
           </Show>
           <span
             class="metric"
-            title="Memory usage"
+            {...peek.trigger('RAM')}
             aria-label={`Memory ${clampPercent(output.memory?.usage ?? 0)} percent`}
           >
             <MemoryStick size={13} />
             <span>{clampPercent(output.memory?.usage ?? 0)}%</span>
           </span>
-        </div>
+        </button>
 
         {(() => {
           const network = () =>
@@ -262,7 +368,7 @@ function App() {
               output.network?.defaultGateway?.ssid,
             );
           return (
-            <div class={`island network-card ${network().className}`}>
+            <div class={`island network-card ${network().className}`} {...peek.trigger('network')} tabIndex={0}>
               {network().className === 'wifi' ? (
                 <Wifi size={14} />
               ) : network().className === 'ethernet' ? (
@@ -281,6 +387,11 @@ function App() {
           {device => (
             <button
               class="island volume-card"
+              {...peek.trigger('audio')}
+              onContextMenu={event => {
+                event.preventDefault();
+                void output.glazewm?.runCommand('shell-exec explorer.exe ms-settings:sound');
+              }}
               onWheel={event => {
                 event.preventDefault();
                 adjustVolume(event.deltaY < 0 ? 5 : -5);
@@ -298,6 +409,22 @@ function App() {
             </button>
           )}
         </Show>
+        <button class="icon-button controls-toggle" aria-label="Notifications"
+          aria-haspopup="dialog" title={notificationsError() ? 'Panel unavailable · retry' : 'Notifications'}
+          onClick={event => {
+            setNotificationsError(false);
+            void toggleNotifications(event.currentTarget);
+          }}>
+          <Bell size={15} />
+        </button>
+        <button class="icon-button controls-toggle" aria-label="Control center"
+          aria-haspopup="dialog" title={controlsError() ? 'Panel unavailable · retry' : 'Control center'}
+          onClick={event => {
+            setControlsError(false);
+            void toggleControls(event.currentTarget);
+          }}>
+          <SlidersHorizontal size={15} />
+        </button>
       </section>
     </main>
   );

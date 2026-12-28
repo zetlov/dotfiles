@@ -6,19 +6,28 @@ This widget pack adapts the Arch Zetshell Quickshell bar for Windows and
 GlazeWM. It uses Zebar's official providers and a bundled SolidJS application,
 so the running bar does not load JavaScript from a CDN.
 
-The first version includes:
+The desktop profile includes:
 
-- GlazeWM workspaces with click-to-focus actions
-- a truly centered two-tier date and `HH:mm:ss` clock
-- Windows media controls with Lucide icons and playback progress
+- GlazeWM workspaces with click-to-focus actions and the active app name
+- a centered panel with date and `HH:mm:ss` clock
+- Windows media controls that expand during playback, hover or keyboard focus
 - foreground input method name and mode, such as Google Japanese Input or
   English, with `あ` for Japanese IME on, `A` for direct input, and `—`
   when the mode is unavailable
 - CPU and memory usage plus NVIDIA GPU usage and core temperature
 - network status and SSID
 - output volume with click-to-mute and mouse-wheel adjustment
-- three floating 42 px glass islands inspired by the Arch bar, macOS, and
-  Seelen UI
+- three top-edge panels with concave shoulders that fill the 42 px reserved
+  area, leaving the window gap to GlazeWM
+
+Hover or focus a workspace to preview its apps in the center panel. Network
+and volume show transfer rates and the active output device. Right-click
+volume to open Windows sound settings. Volume and mute changes briefly show
+a meter. Click the clock to see the current week and move away to dismiss it.
+On desktop, hover a system metric for up to a minute of two-second samples.
+The desktop weather provider estimates location from the public IP using
+external services. Its temperature and conditions appear on wide displays
+when the provider has data.
 
 The Surface profile uses a separate lightweight bundle. It keeps numeric
 GlazeWM workspaces, the centered date and clock, battery, network, audio, and
@@ -27,8 +36,83 @@ The reader checks the focused window every 300 ms without intercepting keys.
 When Windows uses separate input methods per app, the reader uses the focused
 window's layout description or language when a profile name is unavailable.
 
-Arch-specific package updates and the Quickshell notification center are not
-shown. They do not have equivalent Zebar providers.
+Arch-specific package updates are omitted.
+
+## Desktop notifications
+
+Click the bell next to the control center for the latest 200 Windows app
+notifications. Filter by app and expand a title to read its text. Use Refresh
+to reload while pinned. The panel requests a snapshot on open or refresh
+only. It keeps the text in memory and requires Windows notification access.
+The first load can take several seconds.
+
+The X on a card asks for confirmation. Remove dismisses that notification
+from Windows too. Closing the panel leaves notifications intact.
+
+## Desktop control center
+
+Click the sliders at the right edge of the bar to open the control center.
+Pin it to keep it open, or press Escape to close it. Use the speaker and
+microphone icons to mute and the sliders to adjust levels. Selecting an
+output changes the default playback device only. The communications
+default stays unchanged. This requires the installed dotfiles audio
+switcher and its AudioDeviceCmdlets module.
+
+Click Wi-Fi or Bluetooth once to turn it on. To turn it off, click again
+within five seconds to confirm the disconnection. The arrows open Windows
+settings, including when Windows blocks direct radio control. The packaged
+Control-Desktop.ps1 handles radio access, settings and output selection.
+
+## Desktop system monitor
+
+Click the CPU, GPU or RAM group to open the system monitor. The three
+charts use the bar's last 30 samples at two-second intervals. NVIDIA
+telemetry includes temperature, VRAM, power draw and power limit when
+available. Unsupported values show a dash. The limit is not a measurement
+of current consumption.
+
+The system widget can only run the packaged Read-SystemProcesses.ps1
+sampler. While open, it requests a fresh sample five seconds after each
+result. The CPU ranking normalizes Windows process counters by logical
+processor count. RAM ranks private working sets. The top five of each
+are retained for local sorting. Pin keeps the panel open across focus
+changes. Escape and the close button dismiss it.
+
+## Herdr agents on desktop
+
+The robot badge counts Codex panes and the sparkles badge counts Claude
+panes. Amber means Herdr reports `blocked`, blue means `working`, green
+means `done` and gray means idle or unknown. Done marks a turn ending
+and does not certify task success. Hover for the project, session,
+workspace and elapsed time since the bar observed the state. Scroll or use
+the arrow keys to select another pane. Click the badge or a temporary
+center notification to focus the pane. Attention requests take priority.
+Existing states on startup and reconnect do not generate notifications.
+
+Click the chevron beside the badges to open the on-demand agent overview.
+Use the session selector and status tabs to filter the list. Projects
+are grouped by directory basename. Active shows the longest observed
+working state in that group. Each row shows its own current state timer.
+Click a row to focus that pane. The pin keeps the panel open on focus
+loss. Escape or the close button dismisses it.
+
+The panel is a separate undocked widget with no allowed shell commands.
+It requests snapshots from the desktop bar and returns a selected ID
+over targeted window events. The bar checks the ID against its latest
+snapshot. The panel closes if the bar has not replied for nine seconds.
+While the panel is open, Windows may identify it as the main window.
+The GlazeWM monitor helper checks the bar title and process ID before
+using the bar handle for work-area checks.
+
+The desktop pack starts one fixed WSL command in `archlinux`. It expects
+this checkout at `~/dotfiles` and Python 3 at `/usr/bin/python3`. The
+bridge polls local Herdr sockets every 1.5 seconds. Only display metadata
+and opaque target IDs cross to Zebar. A click rechecks the target in its
+session before calling `agent.focus`. For a Herdr server still parented
+by its original client, WSL interop identifies the WezTerm ancestor and
+GlazeWM focuses its matching window. Detached sessions or ambiguous
+windows can only receive the Herdr focus change. The Surface pack does
+not launch WSL.
 
 ## Build
 
@@ -90,7 +174,8 @@ For Surface, pass `-DeviceProfile surface` and the validated internal-panel
 GDI name (for example, `-InternalMonitorName '\\.\DISPLAY1'`). The installer
 selects only the `surface-bar` widget and replaces the template monitor name
 in its `internal-monitor` preset. Desktop remains the default and installs the
-existing `bar` widget with the `primary-monitor` preset. The installer returns
+existing `bar` widget with the `primary-monitor` preset and bundles the
+on-demand `agents`, `system`, `controls` and `notifications` widgets. The installer returns
 the selected `WidgetName` and `PresetName` so its caller can start exactly one
 widget without duplicating profile-specific startup logic.
 

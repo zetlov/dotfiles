@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   clampPercent,
+  getFocusedApp,
   getMediaProgress,
   getMediaText,
   getNetworkPresentation,
@@ -66,4 +67,11 @@ test('getMediaProgress clamps playback into a safe percentage', () => {
   assert.equal(getMediaProgress(220, 180), 100);
   assert.equal(getMediaProgress(10, 0), 0);
   assert.equal(getMediaProgress(Number.NaN, 180), 0);
+});
+
+test('getFocusedApp only shows the executable name for focused windows', () => {
+  assert.equal(getFocusedApp(undefined), '');
+  assert.equal(getFocusedApp({ type: 'workspace' }), '');
+  assert.equal(getFocusedApp({ type: 'window', processName: 'Code.EXE' }), 'Code');
+  assert.equal(getFocusedApp({ type: 'window', processName: 'wezterm' }), 'wezterm');
 });

@@ -18,7 +18,7 @@
         "shellCommands": [
           {
             "program": "C:\\Windows\\System32\\nvidia-smi.exe",
-            "argsRegex": "^--query-gpu=utilization\\.gpu,temperature\\.gpu --format=csv,noheader,nounits --id=0 --loop-ms=2000$"
+            "argsRegex": "^--query-gpu=utilization\\.gpu,temperature\\.gpu,memory\\.used,memory\\.total,power\\.draw,power\\.limit --format=csv,noheader,nounits --id=0 --loop-ms=2000$"
           },
           {
             "program": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
@@ -31,6 +31,10 @@
           {
             "program": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
             "argsRegex": "^-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command & \"\\$env:USERPROFILE\\\\\\.glzr\\\\zebar\\\\zetshell\\\\dist\\\\Watch-ImeStatus\\.ps1\"$"
+          },
+          {
+            "program": "C:\\Windows\\System32\\wsl.exe",
+            "argsRegex": "^-d archlinux --cd ~ --exec /usr/bin/python3 -I dotfiles/windows/zebar/agents\\.py$"
           }
         ]
       },
@@ -91,6 +95,85 @@
           }
         }
       ]
+    },
+    {
+      "name": "agents",
+      "htmlPath": "./dist/agents.html",
+      "zOrder": "top_most",
+      "shownInTaskbar": false,
+      "focused": true,
+      "resizable": false,
+      "transparent": true,
+      "includeFiles": [
+        "dist/**/*"
+      ],
+      "privileges": {
+        "shellCommands": []
+      },
+      "presets": []
+    },
+    {
+      "name": "system",
+      "htmlPath": "./dist/system.html",
+      "zOrder": "top_most",
+      "shownInTaskbar": false,
+      "focused": true,
+      "resizable": false,
+      "transparent": true,
+      "includeFiles": [
+        "dist/**/*"
+      ],
+      "privileges": {
+        "shellCommands": [
+          {
+            "program": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+            "argsRegex": "^-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command & \"\\$env:USERPROFILE\\\\\\.glzr\\\\zebar\\\\zetshell\\\\dist\\\\Read-SystemProcesses\\.ps1\"$"
+          }
+        ]
+      },
+      "presets": []
+    },
+    {
+      "name": "controls",
+      "htmlPath": "./dist/controls.html",
+      "zOrder": "top_most",
+      "shownInTaskbar": false,
+      "focused": true,
+      "resizable": false,
+      "transparent": true,
+      "includeFiles": [
+        "dist/**/*"
+      ],
+      "privileges": {
+        "shellCommands": [
+          {
+            "program": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+            "argsRegex": "^-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command & \"\\$env:USERPROFILE\\\\\\.glzr\\\\zebar\\\\zetshell\\\\dist\\\\Control-Desktop\\.ps1\" -Action (Status|BluetoothOn|BluetoothOff|WiFiOn|WiFiOff|WiFiSettings|BluetoothSettings|SoundSettings|Output -Device \"\\{0\\.0\\.0\\.00000000\\}\\.\\{[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\\}\")$"
+          }
+        ]
+      },
+      "presets": []
+    },
+    {
+      "name": "notifications",
+      "htmlPath": "./dist/notifications.html",
+      "zOrder": "top_most",
+      "shownInTaskbar": false,
+      "focused": true,
+      "resizable": false,
+      "transparent": true,
+      "includeFiles": [
+        "dist/**/*"
+      ],
+      "privileges": {
+        "shellCommands": [
+          {
+            "program": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+            "argsRegex": "^-Mta -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command & \"\\$env:USERPROFILE\\\\\\.glzr\\\\zebar\\\\zetshell\\\\dist\\\\Notifications\\.ps1\"( -Dismiss [0-9]{1,10})?$"
+          }
+        ]
+      },
+      "presets": []
     }
   ]
 }

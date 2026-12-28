@@ -64,6 +64,66 @@ Describe "Zetshell Zebar configuration" {
     $preset.dockToEdge.edge | Assert-Equal "top"
   }
 
+  It "keeps the agent panel off the taskbar and grants no shell access" {
+    $pack = Get-Content -LiteralPath $packPath -Raw | ConvertFrom-Json
+    $panel = @($pack.widgets | Where-Object name -eq "agents")
+    $panel.Count | Assert-Equal 1
+    $panel[0].htmlPath | Assert-Equal "./dist/agents.html"
+    $panel[0].shownInTaskbar | Assert-Equal $false
+    $panel[0].zOrder | Assert-Equal "top_most"
+    @($panel[0].presets).Count | Assert-Equal 0
+    @($panel[0].privileges.shellCommands).Count | Assert-Equal 0
+  }
+
+  It "limits the system panel to the fixed process sampler" {
+    $pack = Get-Content -LiteralPath $packPath -Raw | ConvertFrom-Json
+    $panel = @($pack.widgets | Where-Object name -eq "system")
+    $panel.Count | Assert-Equal 1
+    @($panel[0].presets).Count | Assert-Equal 0
+    $commands = @($panel[0].privileges.shellCommands)
+    $commands.Count | Assert-Equal 1
+    $command = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ' +
+      '& "$env:USERPROFILE\.glzr\zebar\zetshell\dist\Read-SystemProcesses.ps1"'
+    $command | Assert-Match $commands[0].argsRegex
+    "$command; exit" | Assert-Match -Not $commands[0].argsRegex
+  }
+
+  It "restricts notification commands to snapshots and single numeric dismissals" {
+    $pack = Get-Content -LiteralPath $packPath -Raw | ConvertFrom-Json
+    $panel = @($pack.widgets | Where-Object name -eq "notifications")
+    $panel.Count | Assert-Equal 1
+    @($panel[0].presets).Count | Assert-Equal 0
+    $commands = @($panel[0].privileges.shellCommands)
+    $commands.Count | Assert-Equal 1
+    $command = '-Mta -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ' +
+      '& "$env:USERPROFILE\.glzr\zebar\zetshell\dist\Notifications.ps1"'
+    $pattern = $commands[0].argsRegex
+    $command | Assert-Match $pattern
+    "$command -Dismiss 42" | Assert-Match $pattern
+    "$command -Dismiss 1; exit" | Assert-Match -Not $pattern
+    "$command -Clear" | Assert-Match -Not $pattern
+  }
+
+  It "limits control actions to radios, settings and validated playback endpoints" {
+    $pack = Get-Content -LiteralPath $packPath -Raw | ConvertFrom-Json
+    $panel = @($pack.widgets | Where-Object name -eq "controls")
+    $panel.Count | Assert-Equal 1
+    @($panel[0].presets).Count | Assert-Equal 0
+    $commands = @($panel[0].privileges.shellCommands)
+    $commands.Count | Assert-Equal 1
+    $prefix = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ' +
+      '& "$env:USERPROFILE\.glzr\zebar\zetshell\dist\Control-Desktop.ps1" -Action '
+    $id = '{0.0.0.00000000}.{00000000-1111-2222-3333-444444444444}'
+    $pattern = $commands[0].argsRegex
+    foreach ($action in @("Status","BluetoothOn","BluetoothOff","WiFiOn","WiFiOff",
+      "BluetoothSettings","WiFiSettings","SoundSettings","Output -Device `"$id`"")) {
+      "$prefix$action" | Assert-Match $pattern
+      "$prefix$action; exit" | Assert-Match -Not $pattern
+    }
+    "${prefix}Output -Device bad" | Assert-Match -Not $pattern
+    "${prefix}Run" | Assert-Match -Not $pattern
+  }
+
   It "defines a Surface bar bundle with only the IME reader shell privilege" {
     $pack = Get-Content -LiteralPath $packPath -Raw | ConvertFrom-Json
     $widget = @($pack.widgets | Where-Object name -eq "surface-bar")[0]
@@ -123,7 +183,7 @@ Describe "Zetshell Zebar configuration" {
     $pack = Get-Content -LiteralPath $packPath -Raw | ConvertFrom-Json
     $command = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ' +
       '& "$env:USERPROFILE\.glzr\zebar\zetshell\dist\Watch-ImeStatus.ps1"'
-    foreach ($widget in $pack.widgets) {
+    foreach ($widget in ($pack.widgets | Where-Object { $_.name -in @("bar", "surface-bar") })) {
       $rules = @($widget.privileges.shellCommands | Where-Object {
         $_.argsRegex -match 'Watch-ImeStatus'
       })
@@ -142,10 +202,15 @@ Describe "Zetshell Zebar configuration" {
     $widget = @($pack.widgets)[0]
     $commands = @($widget.privileges.shellCommands)
 
-    $commands.Count | Assert-Equal 4
+    $commands.Count | Assert-Equal 5
+    $commands[4].program | Assert-Equal "C:\Windows\System32\wsl.exe"
+    $bridge = "-d archlinux --cd ~ --exec /usr/bin/python3 -I dotfiles/windows/zebar/agents.py"
+    $bridge | Assert-Match $commands[4].argsRegex
+    "$bridge other" | Assert-Match -Not $commands[4].argsRegex
+    $bridge.Replace("agents.py", "other.py") | Assert-Match -Not $commands[4].argsRegex
     $commands[0].program | Assert-Equal "C:\Windows\System32\nvidia-smi.exe"
     $commands[0].argsRegex | Assert-Equal (
-      '^--query-gpu=utilization\.gpu,temperature\.gpu ' +
+      '^--query-gpu=utilization\.gpu,temperature\.gpu,memory\.used,memory\.total,power\.draw,power\.limit ' +
       '--format=csv,noheader,nounits ' +
       '--id=0 --loop-ms=2000$'
     )
@@ -183,17 +248,20 @@ Describe "Zetshell Zebar configuration" {
     $style | Assert-Match '\.monitor-profile-select\s*\{'
   }
 
-  It "uses floating glass islands with restrained motion" {
+  It "joins three panels to the top edge with restrained motion" {
     $style = Get-Content -LiteralPath $stylePath -Raw
 
     $style | Assert-Match '--bar-height:\s*42px'
-    $style | Assert-Match '\.island\s*\{[^}]*backdrop-filter:\s*blur\('
-    $style | Assert-Match '\.island\s*\{[^}]*box-shadow:'
+    $style | Assert-Match "--island-height:\s*var\(--bar-height\)"
+    $style | Assert-Match "radial-gradient\("
+    $style | Assert-Match "align-items:\s*flex-start"
+    $style | Assert-Match "\.clock-card:focus-within"
+    $style | Assert-Match "\.clock-card:hover"
     $style | Assert-Match 'Segoe UI Variable'
     $style | Assert-Match '@media\s*\(prefers-reduced-motion:\s*reduce\)'
   }
 
-  It "keeps a two-tier clock centered and includes seconds" {
+  It "keeps the clock centered and includes seconds" {
     $source = Get-Content -LiteralPath $sourcePath -Raw
     $style = Get-Content -LiteralPath $stylePath -Raw
 
@@ -206,7 +274,7 @@ Describe "Zetshell Zebar configuration" {
   }
 
   It "uses bundled vector icons for media and system status" {
-    $source = Get-Content -LiteralPath $sourcePath -Raw
+    $source = Get-Content -LiteralPath $sourcePath -Raw -Encoding UTF8
     $package = Get-Content -LiteralPath $packagePath -Raw | ConvertFrom-Json
 
     $package.dependencies."lucide-solid" | Assert-Equal "1.30.0"
@@ -214,7 +282,7 @@ Describe "Zetshell Zebar configuration" {
     foreach ($icon in @("Pause", "Play", "SkipBack", "SkipForward")) {
       $source | Assert-Match "<${icon}\b"
     }
-    $source | Assert-Match -Not "[‹›Ⅱ▶]"
+    $source | Assert-Match -Not "[\u2039\u203A\u2161\u25B6]"
     $source | Assert-Match 'aria-current='
     $source | Assert-Match 'aria-label=\{`CPU'
     $source | Assert-Match 'aria-label=\{`Memory'
@@ -313,7 +381,12 @@ Describe "Zetshell Zebar configuration" {
     . $processHelpersPath
     $commandLines = @(Get-ZetshellGpuMonitorCommandLines)
 
-    $commandLines.Count | Assert-Equal 2
+    $commandLines.Count | Assert-Equal 3
+    $commandLines[2] | Assert-Equal (
+      '"C:\Windows\System32\nvidia-smi.exe" ' +
+      '--query-gpu=utilization.gpu,temperature.gpu,memory.used,memory.total,power.draw,power.limit ' +
+      '--format=csv,noheader,nounits --id=0 --loop-ms=2000'
+    )
     $commandLines[0] | Assert-Equal (
       '"C:\Windows\System32\nvidia-smi.exe" ' +
       '--query-gpu=utilization.gpu,temperature.gpu ' +

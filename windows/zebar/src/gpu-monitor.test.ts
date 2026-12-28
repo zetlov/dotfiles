@@ -96,3 +96,12 @@ test('startGpuMonitor kills a process that resolves after cleanup', async () => 
 
   assert.equal(killed, true);
 });
+
+test('GPU telemetry separates unsupported power from the enforced limit', () => {
+  assert.deepEqual(parseGpuMetrics('41, 50.84, 5649, 8188, [N/A], 115.00'), {
+    usage: 41, temperature: 51, usedMiB: 5649, totalMiB: 8188, watts: null, limit: 115,
+  });
+  assert.equal(parseGpuMetrics('20, 48, 4000, 8100, 43.52, 115')?.watts, 43.52);
+  assert.equal(parseGpuMetrics('20, 48, -1, 8100, , 115')?.usedMiB, null);
+  assert.equal(parseGpuMetrics('20, 48, 4000, 8100, , 115')?.watts, null);
+});

@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@tauri-apps/api": "2.0.2",
     "lucide-solid": "1.30.0",
     "solid-js": "1.9.17",
     "zebar": "3.3.1"

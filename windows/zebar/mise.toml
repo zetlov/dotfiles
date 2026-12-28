@@ -2,7 +2,7 @@
 node = "26.7.0"
 
 [tasks.test]
-run = "npm test"
+run = ["npm test", "python3 -m unittest discover -s tests"]
 
 [tasks.typecheck]
 run = "npm run typecheck"

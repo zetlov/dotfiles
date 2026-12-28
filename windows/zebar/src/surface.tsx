@@ -1,4 +1,5 @@
 import './index.css';
+import { createPeek, PeekPanel } from './peek';
 import { ImeIndicator } from './ime-indicator';
 import {
   Battery,
@@ -15,6 +16,7 @@ import { render } from 'solid-js/web';
 import * as zebar from 'zebar';
 import {
   clampPercent,
+  getFocusedApp,
   getNetworkPresentation,
   getSurfaceWorkspaces,
 } from './view-model';
@@ -40,6 +42,8 @@ function SurfaceApp() {
   const [output, setOutput] = createStore(providers.outputMap);
   providers.onOutput(outputMap => setOutput(outputMap));
 
+  const peek = createPeek(() => output.audio?.defaultPlaybackDevice);
+
   const adjustVolume = (delta: number) => {
     const volume = output.audio?.defaultPlaybackDevice?.volume;
     if (volume === undefined) return;
@@ -47,7 +51,7 @@ function SurfaceApp() {
   };
 
   return (
-    <main class="bar-shell">
+    <main class="bar-shell surface">
       <section class="cluster left-cluster">
         <Show when={output.glazewm}>
           {glazewm => (
@@ -56,6 +60,7 @@ function SurfaceApp() {
                 {workspace => (
                   <button
                     class="workspace-button"
+                    {...peek.trigger({ workspace: workspace.name })}
                     classList={{
                       displayed: workspace.isDisplayed,
                       focused: workspace.hasFocus,
@@ -73,13 +78,33 @@ function SurfaceApp() {
             </div>
           )}
         </Show>
+        <Show when={getFocusedApp(output.glazewm?.focusedContainer)}>
+          {app => <span class="app-name ellipsis" title={app()}>{app()}</span>}
+        </Show>
       </section>
 
-      <div class="island clock-card">
-        <span class="clock-time">{output.clock?.formatted ?? '--:--:--'}</span>
-        <span class="clock-divider" aria-hidden="true" />
-        <span class="clock-date">{output.date?.formatted ?? '----/--/--'}</span>
-      </div>
+      <section
+        class="cluster clock-card"
+        onMouseLeave={peek.closeWeek}
+        onKeyDown={event => { if (event.key === 'Escape') peek.show(undefined); }}
+      >
+        <button
+          class="calendar-trigger"
+          aria-label="Show this week"
+          onClick={() => peek.show(peek.active() === 'week' ? undefined : 'week')}
+          onBlur={peek.closeWeek}
+        >
+          <span class="clock-time">{output.clock?.formatted ?? '--:--:--'}</span>
+          <span class="clock-divider" aria-hidden="true" />
+          <span class="clock-date">{output.date?.formatted ?? '----/--/--'}</span>
+        </button>
+        <PeekPanel
+          peek={peek}
+          device={output.audio?.defaultPlaybackDevice}
+          network={output.network}
+          wm={output.glazewm}
+        />
+      </section>
 
       <section class="cluster right-cluster">
         <ImeIndicator />
@@ -105,7 +130,7 @@ function SurfaceApp() {
             output.network?.defaultGateway?.ssid,
           );
           return (
-            <div class={`island network-card ${network().className}`}>
+            <div class={`island network-card ${network().className}`} {...peek.trigger('network')} tabIndex={0}>
               {network().className === 'wifi' ? (
                 <Wifi size={14} />
               ) : network().className === 'ethernet' ? (
@@ -124,6 +149,11 @@ function SurfaceApp() {
           {device => (
             <button
               class="island volume-card"
+              {...peek.trigger('audio')}
+              onContextMenu={event => {
+                event.preventDefault();
+                void output.glazewm?.runCommand('shell-exec explorer.exe ms-settings:sound');
+              }}
               onWheel={event => {
                 event.preventDefault();
                 adjustVolume(event.deltaY < 0 ? 5 : -5);

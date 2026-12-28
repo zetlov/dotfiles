@@ -1,0 +1,120 @@
+.peek {
+  align-items: center;
+  background: var(--surface);
+  border-radius: inherit;
+  display: flex;
+  font-variant-numeric: tabular-nums;
+  gap: 10px;
+  height: 100%;
+  justify-content: center;
+  max-width: min(456px, calc(100vw - 64px));
+  padding: 0 16px 2px;
+  position: absolute;
+  top: 0;
+  width: max-content;
+}
+
+.clock-card:has(.peek) > :not(.peek) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.clock-card:has(.peek) {
+  min-width: min(100vw - 64px, 456px);
+  z-index: 1;
+}
+
+.peek strong,
+.day.today,
+.weather-card svg {
+  color: var(--accent);
+}
+
+.day {
+  display: grid;
+  font-weight: 600;
+  text-align: center;
+  width: 22px;
+}
+
+.day small {
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.spark,
+.level {
+  display: flex;
+  align-items: end;
+  gap: 1px;
+  width: 120px;
+  height: 20px;
+  flex: none;
+}
+
+.level {
+  background: #303744;
+  height: 5px;
+  width: 150px;
+  overflow: hidden;
+  border-radius: 6px;
+}
+
+.spark i,
+.level i {
+  background: var(--accent);
+  width: 3px;
+  height: 100%;
+  border-radius: 3px;
+}
+
+.weather-card {
+  gap: 5px;
+  padding-inline: 7px;
+}
+
+.calendar-trigger {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  color: inherit;
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+
+@media (max-width: 1399px) {
+  .clock-card:has(.peek) {
+    min-width: 236px;
+  }
+
+  .peek {
+    max-width: 286px;
+    gap: 6px;
+  }
+
+  .spark {
+    width: 60px;
+  }
+
+  .spark i {
+    width: 1px;
+    flex: none;
+  }
+
+  .weather-card {
+    display: none;
+  }
+}
+
+@media (max-width: 799px) {
+  .peek {
+    max-width: 220px;
+    gap: 3px;
+    padding-inline: 6px;
+  }
+
+  .level {
+    width: 92px;
+  }
+}

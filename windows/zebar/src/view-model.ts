@@ -72,3 +72,11 @@ export function getMediaProgress(position: number, endTime: number): number {
   }
   return clampPercent((position / endTime) * 100);
 }
+
+export function getFocusedApp(
+  container?: { readonly type: string; readonly processName?: string },
+): string {
+  return container?.type === 'window'
+    ? container.processName?.replace(/\.exe$/i, '') ?? ''
+    : '';
+}

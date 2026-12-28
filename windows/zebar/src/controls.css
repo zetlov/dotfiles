@@ -1,0 +1,22 @@
+.controls .list { margin-top: 12px; }
+.controls button:disabled { opacity: .6; cursor: default; }
+.radios { display: flex; gap: 8px; }
+.radio-card, .radio-main, .level-control { display: flex; align-items: center; }
+.radio-card { flex: 1; background: #1a202a; border-radius: 14px; padding: 5px; }
+.radio-main { gap: 12px; flex: 1; padding: 10px; text-align: left; font-weight: 600; }
+.radio-main small { display: block; margin-top: 2px; }
+.radio-card.on { background: #153648; color: var(--accent); }
+.radio-card.on small, .radio-card.on .icon { color: #c5eaff; }
+.connection { color: var(--muted); margin: 11px 6px 15px; }
+.controls h2 { justify-content: space-between; margin: 8px 6px; }
+.controls h2 button { font-size: 11px; color: var(--accent); padding: 5px; }
+.controls section { border-top: 1px solid #262e3a; }
+.level-control { gap: 12px; padding: 5px; }
+.level-control .icon { color: var(--accent); background: #172732; }
+.level-control .icon[aria-pressed=true] { color: #ffb185; background: #372823; }
+.level-control input { accent-color: var(--accent); flex: 1; cursor: pointer; }
+.level-control output { font-variant-numeric: tabular-nums; width: 38px; text-align: right; }
+.controls [role=status] { min-height: 22px; margin-inline: 6px; color: #ffbe73; }
+.output-row { min-height: 36px; justify-content: space-between; }
+.output-row[aria-pressed=true] { color: var(--accent); background: #172732; }
+.output-row svg { flex: none; }

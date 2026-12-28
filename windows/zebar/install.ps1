@@ -88,7 +88,9 @@ try {
 } catch {
   throw "Cannot parse Zebar widget pack: $sourcePack"
 }
-if ($pack.name -ne "zetshell" -or @($pack.widgets).Count -ne 2) {
+$desktopPanels = @("agents", "system", "controls", "notifications")
+$expectedWidgets = @("bar", "surface-bar") + $desktopPanels
+if ($pack.name -ne "zetshell" -or (Compare-Object $expectedWidgets @($pack.widgets.name))) {
   throw "Unexpected Zebar widget pack identity."
 }
 $widgetName = if ($DeviceProfile -eq "surface") { "surface-bar" } else { "bar" }
@@ -105,11 +107,21 @@ $selectedWidget = $selectedWidgets[0]
 if ($DeviceProfile -eq "surface") {
   $selectedWidget.presets[0].monitorSelection.match = $InternalMonitorName
 }
+if ($DeviceProfile -eq "desktop") {
+  $panels = foreach ($name in $desktopPanels) {
+    $panel = @($pack.widgets | Where-Object name -eq $name)
+    if ($panel.Count -ne 1 -or -not (Test-Path (Join-Path $sourceDist "$name.html"))) {
+      throw "The desktop $name panel is missing."
+    }
+    $panel[0]
+  }
+  $selectedWidgets = @($selectedWidget) + $panels
+}
 $effectivePack = [ordered]@{
   name = $pack.name
   version = $pack.version
   description = $pack.description
-  widgets = @($selectedWidget)
+  widgets = $selectedWidgets
 }
 $effectivePackJson = $effectivePack | ConvertTo-Json -Depth 20
 $settingsHelper = Join-Path $PSScriptRoot "ZebarSettings.ps1"
