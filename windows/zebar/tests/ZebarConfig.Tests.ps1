@@ -88,6 +88,24 @@ Describe "Zetshell Zebar configuration" {
     "$command; exit" | Assert-Match -Not $commands[0].argsRegex
   }
 
+  It "allows only media reads and bounded seek requests bound to a track" {
+    $pack = Get-Content -LiteralPath $packPath -Raw | ConvertFrom-Json
+    $panel = @($pack.widgets | Where-Object name -eq "media")
+    $panel.Count | Assert-Equal 1
+    @($panel[0].presets).Count | Assert-Equal 0
+    $commands = @($panel[0].privileges.shellCommands)
+    $commands.Count | Assert-Equal 1
+    $command = '-Mta -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ' +
+      '& "$env:USERPROFILE\.glzr\zebar\zetshell\dist\Media.ps1"'
+    $track = "a" * 64
+    $pattern = $commands[0].argsRegex
+    $command | Assert-Match $pattern
+    "$command -SeekBasisPoints 10000 -Track $track" | Assert-Match $pattern
+    "$command -SeekBasisPoints 10001 -Track $track" | Assert-Match -Not $pattern
+    "$command -SeekBasisPoints 200 -Track bad" | Assert-Match -Not $pattern
+    "$command; exit" | Assert-Match -Not $pattern
+  }
+
   It "restricts notification commands to snapshots and single numeric dismissals" {
     $pack = Get-Content -LiteralPath $packPath -Raw | ConvertFrom-Json
     $panel = @($pack.widgets | Where-Object name -eq "notifications")
@@ -98,7 +116,13 @@ Describe "Zetshell Zebar configuration" {
     $command = '-Mta -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ' +
       '& "$env:USERPROFILE\.glzr\zebar\zetshell\dist\Notifications.ps1"'
     $pattern = $commands[0].argsRegex
-    $command | Assert-Match $pattern
+    foreach ($bar in $pack.widgets[0..1]) {
+      $rule = @($bar.privileges.shellCommands | Where-Object { $_.argsRegex -match "Notifications" })
+      $rule.Count | Assert-Equal 1
+      $command | Assert-Match $rule[0].argsRegex
+      "$command -Dismiss 42" | Assert-Match -Not $rule[0].argsRegex
+    }
+    $command | Assert-Match -Not $pattern
     "$command -Dismiss 42" | Assert-Match $pattern
     "$command -Dismiss 1; exit" | Assert-Match -Not $pattern
     "$command -Clear" | Assert-Match -Not $pattern
@@ -110,7 +134,15 @@ Describe "Zetshell Zebar configuration" {
     $panel.Count | Assert-Equal 1
     @($panel[0].presets).Count | Assert-Equal 0
     $commands = @($panel[0].privileges.shellCommands)
-    $commands.Count | Assert-Equal 1
+    $commands.Count | Assert-Equal 2
+    $brightness = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ' +
+      '& "$env:USERPROFILE\.glzr\zebar\zetshell\dist\Set-Brightness.ps1" -Level '
+    foreach ($level in @("0","42","100")) {
+      "$brightness$level" | Assert-Match $commands[1].argsRegex
+    }
+    foreach ($level in @("-1","101","1; exit","5.1")) {
+      "$brightness$level" | Assert-Match -Not $commands[1].argsRegex
+    }
     $prefix = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ' +
       '& "$env:USERPROFILE\.glzr\zebar\zetshell\dist\Control-Desktop.ps1" -Action '
     $id = '{0.0.0.00000000}.{00000000-1111-2222-3333-444444444444}'
@@ -132,9 +164,12 @@ Describe "Zetshell Zebar configuration" {
     $widget.htmlPath | Assert-Equal "./dist/surface.html"
     $widget.name | Assert-Equal "surface-bar"
     $commands = @($widget.privileges.shellCommands)
-    $commands.Count | Assert-Equal 4
+    $commands.Count | Assert-Equal 6
     $gpu = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command & "$env:USERPROFILE\.glzr\zebar\zetshell\dist\Watch-GpuUsage.ps1"'
     $gpu | Assert-Match $commands[1].argsRegex
+    $brightness = $gpu.Replace("Watch-GpuUsage", "Watch-Brightness")
+    $brightness | Assert-Match $commands[5].argsRegex
+    "$brightness; exit" | Assert-Match -Not $commands[5].argsRegex
     "$gpu; exit" | Assert-Match -Not $commands[1].argsRegex
     $bridge = '-d alarm --cd ~ --exec /usr/bin/python3 -I dotfiles/windows/zebar/agents.py'
     $bridge | Assert-Match $commands[2].argsRegex
@@ -155,7 +190,7 @@ Describe "Zetshell Zebar configuration" {
     foreach ($i in 0, 1) {
       $distro = @("archlinux", "alarm")[$i]
       $read = "-d $distro --cd ~ --exec /usr/bin/python3 -I dotfiles/windows/zebar/today.py"
-      $rule = $pack.widgets[$i].privileges.shellCommands[-1].argsRegex
+      $rule = ($pack.widgets[$i].privileges.shellCommands | Where-Object { $_.argsRegex -like "*today*" }).argsRegex
       $read | Assert-Match $rule
       "$read close abc" | Assert-Match -Not $rule
       "$read close abc" | Assert-Match $commands[0].argsRegex
@@ -215,7 +250,7 @@ Describe "Zetshell Zebar configuration" {
     $widget = @($pack.widgets)[0]
     $commands = @($widget.privileges.shellCommands)
 
-    $commands.Count | Assert-Equal 6
+    $commands.Count | Assert-Equal 7
     $commands[4].program | Assert-Equal "C:\Windows\System32\wsl.exe"
     $bridge = "-d archlinux --cd ~ --exec /usr/bin/python3 -I dotfiles/windows/zebar/agents.py"
     $bridge | Assert-Match $commands[4].argsRegex

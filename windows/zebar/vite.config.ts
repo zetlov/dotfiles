@@ -12,6 +12,7 @@ export default defineConfig({
         agents: resolve(__dirname, 'agents.html'),
         system: resolve(__dirname, 'system.html'),
         notifications: resolve(__dirname, 'notifications.html'),
+        media: resolve(__dirname, 'media.html'),
         today: resolve(__dirname, 'today.html'),
         controls: resolve(__dirname, 'controls.html'),
         surface: resolve(__dirname, 'surface.html'),

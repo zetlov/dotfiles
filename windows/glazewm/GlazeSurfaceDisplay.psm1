@@ -371,7 +371,8 @@ function Test-SurfaceZebarPack {
     $pack.name -eq "zetshell" -and
     (@($pack.widgets.name) -join ",") -in @(
       "surface-bar,agents,system,controls,notifications",
-      "surface-bar,agents,system,controls,notifications,today"
+      "surface-bar,agents,system,controls,notifications,today",
+      "surface-bar,agents,system,controls,notifications,today,media"
     ) -and
     $widget.htmlPath -match '^\./dist/surface-[a-f0-9]{16}\.html$' -and
     (Test-Path -LiteralPath (Join-Path $root $widget.htmlPath) -PathType Leaf) -and

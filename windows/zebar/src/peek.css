@@ -118,3 +118,23 @@
     width: 92px;
   }
 }
+
+.osd {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+.osd svg { color: var(--accent); }
+.osd b { min-width: 4ch; text-align: right; }
+.osd.muted :is(svg, strong) { color: #ffb595; }
+.osd .level i { transition: width 100ms ease-out; }
+
+@media (max-width: 799px) {
+  .osd { gap: 6px; font-size: 11px; }
+  .osd .level { width: 68px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .osd .level i { transition: none; }
+}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { notices, notificationArgs } from './notifications-model';
+import { notices, notificationArgs, unseen, mergeNotices } from './notifications-model';
 
 const row = { id: 42, time: 1000, app: 'Mail', title: '更新', body: 'Hello' };
 
@@ -20,4 +20,18 @@ test('rejects corrupt snapshots and unsafe dismissal targets', () => {
   }
   assert.match(notificationArgs(0).at(-1)!, /-Dismiss 0$/);
   assert.doesNotMatch(notificationArgs().at(-1)!, /-Dismiss/);
+});
+
+test('unseen count follows active notices newer than the last visit', () => {
+  assert.equal(unseen([row], 1000), 0);
+  assert.equal(unseen([row, { ...row, id: 2, time: 1200 }], 1100), 1);
+  assert.equal(unseen([], 0), 0);
+});
+
+test('notification cache returns immediately and only updates changed rows', () => {
+  const current = { ...row, body: 'Revised' };
+  const updated = mergeNotices([row, { ...row, id: 2 }], [current, { ...row, id: 2 }]);
+  assert.equal(updated[0].body, 'Revised');
+  assert.equal(mergeNotices(updated, [current])[0], updated[0]);
+  assert.deepEqual(mergeNotices(updated, []), []);
 });

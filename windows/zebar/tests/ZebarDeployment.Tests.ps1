@@ -7,7 +7,7 @@ Describe "Zebar widget deployment" {
     foreach ($file in @("install.ps1", "zpack.json", "ZebarSettings.ps1")) {
       Copy-Item -LiteralPath (Join-Path $root $file) -Destination $fixture
     }
-    foreach ($page in @("index", "surface", "agents", "system", "controls", "notifications", "today")) {
+    foreach ($page in @("index", "surface", "agents", "system", "controls", "notifications", "today", "media")) {
       Set-Content -LiteralPath (Join-Path $dist "$page.html") -Value "<head></head>$page" -Encoding Ascii
     }
     Set-Content -LiteralPath (Join-Path $fixture "ZebarProcessHelpers.ps1") -Value 'function Get-ZetshellGpuMonitorProcess {}'
@@ -30,8 +30,14 @@ Describe "Zebar widget deployment" {
         if (-not (& $installer @options).Changed) { throw "Profile was not installed." }
         $bar = if ($profile -eq "surface") { "surface-bar" } else { "bar" }
         $pack = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
-        if (($pack.widgets.name -join ",") -ne "$bar,agents,system,controls,notifications,today") {
+        if (($pack.widgets.name -join ",") -ne "$bar,agents,system,controls,notifications,today,media") {
           throw "Missing $profile widgets."
+        }
+        $brightness = @($pack.widgets[3].privileges.shellCommands | Where-Object {
+          $_.argsRegex -match "Set-Brightness"
+        })
+        if (($profile -eq "surface") -ne ($brightness.Count -eq 1)) {
+          throw "Unexpected brightness privileges for $profile."
         }
         foreach ($widget in $pack.widgets) {
           if ($widget.htmlPath -notmatch '^\./dist/([a-z]+)-[a-f0-9]{16}\.html$') {

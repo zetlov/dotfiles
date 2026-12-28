@@ -13,6 +13,8 @@
 .controls section { border-top: 1px solid #262e3a; }
 .level-control { gap: 12px; padding: 5px; }
 .level-control .icon { color: var(--accent); background: #172732; }
+.level-control span.icon { border-radius: 8px; }
+.level-control input:disabled { opacity: .6; cursor: wait; }
 .level-control .icon[aria-pressed=true] { color: #ffb185; background: #372823; }
 .level-control input { accent-color: var(--accent); flex: 1; cursor: pointer; }
 .level-control output { font-variant-numeric: tabular-nums; width: 38px; text-align: right; }

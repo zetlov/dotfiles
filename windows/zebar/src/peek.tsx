@@ -1,26 +1,42 @@
+import { Sun, Volume2, VolumeX } from 'lucide-solid';
 import { Match, Switch, type JSX, createEffect, createSignal, For, onCleanup, Show } from 'solid-js';
 import type { AudioDevice, NetworkOutput, GlazeWmOutput } from 'zebar';
-import { appNames, formatRate, appendSample, volumeChanged, weekDays } from './details';
+import { appNames, brightnessChanged, formatRate, appendSample, volumeChanged, weekDays } from './details';
 import { clampPercent } from './view-model';
 import './peek.css';
 
 export type Peek = 'CPU' | 'GPU' | 'RAM' | 'network' | 'weather' | 'audio' | 'week'
   | { readonly workspace: string };
 
-export function createPeek(device: () => AudioDevice | null | undefined) {
+type Feedback = { label: 'Volume' | 'Muted' | 'Brightness'; level: number };
+
+export function createPeek(
+  device: () => AudioDevice | null | undefined,
+  brightness: () => number | null,
+) {
   const [active, show] = createSignal<Peek>();
-  const [feedback, flash] = createSignal(false);
+  const [feedback, flash] = createSignal<Feedback>();
   let timer: number | undefined;
+  function display(label: Feedback['label'], level: number) {
+    window.clearTimeout(timer);
+    flash({ label, level: clampPercent(level) });
+    timer = window.setTimeout(() => flash(undefined), 1450);
+  }
+
   let previous: Pick<AudioDevice, 'volume' | 'isMuted'> | undefined;
   createEffect(() => {
     const audio = device();
     const current = audio ? { volume: audio.volume, isMuted: audio.isMuted } : undefined;
-    if (volumeChanged(previous, current)) {
-      window.clearTimeout(timer);
-      flash(true);
-      timer = window.setTimeout(() => flash(false), 1450);
+    if (current && volumeChanged(previous, current)) {
+      display(current.isMuted ? 'Muted' : 'Volume', current.volume);
     }
     previous = current;
+  });
+  let previousLevel: number | null = null;
+  createEffect(() => {
+    const current = brightness();
+    if (current !== null && brightnessChanged(previousLevel, current)) display('Brightness', current);
+    previousLevel = current;
   });
   onCleanup(() => window.clearTimeout(timer));
 
@@ -54,14 +70,18 @@ export function Usage(props: { label: string; history: readonly number[]; info: 
   </>;
 }
 
-function VolumeMeter(props: { device: AudioDevice }) {
-  return <>
-    <strong>{props.device.isMuted ? 'Muted' : 'Volume'}</strong>
+function Meter(props: { value: Feedback }) {
+  return <div class="osd" role="status" classList={{ muted: props.value.label === 'Muted' }}>
+    <Switch fallback={<Volume2 size={16} />}>
+      <Match when={props.value.label === 'Brightness'}><Sun size={16} /></Match>
+      <Match when={props.value.label === 'Muted'}><VolumeX size={16} /></Match>
+    </Switch>
+    <strong>{props.value.label}</strong>
     <span class="level"><i style={{
-      width: `${props.device.isMuted ? 0 : clampPercent(props.device.volume)}%`,
+      width: `${props.value.label === 'Muted' ? 0 : props.value.level}%`,
     }} /></span>
-    {clampPercent(props.device.volume)}%
-  </>;
+    <b>{props.value.level}%</b>
+  </div>;
 }
 
 function Week() {
@@ -102,8 +122,8 @@ export function PeekPanel(props: {
     <Show when={peek.active() || peek.feedback()}>
       <div class="peek" onClick={() => peek.show(undefined)}>
         <Switch>
-          <Match when={peek.feedback() && props.device}>
-            {device => <VolumeMeter device={device()} />}
+          <Match when={peek.feedback()}>
+            {value => <Meter value={value()} />}
           </Match>
           <Match when={hoveredWorkspace()}>
             {ws => <WorkspaceApps name={ws().name} apps={appNames(ws().children)} />}

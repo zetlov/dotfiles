@@ -246,7 +246,7 @@ Describe "Surface bar recovery" {
         '{"name":"zetshell","widgets":[{"name":"surface-bar","htmlPath":"./dist/surface-abcdef0123456789.html",
         "presets":[{"name":"internal-monitor","height":"42px","monitorSelection":{"type":"name","match":"internal"},
         "dockToEdge":{"enabled":true,"edge":"top"}}]},{"name":"agents"},{"name":"system"},{"name":"controls"},
-        {"name":"notifications"},{"name":"today"}]}'
+        {"name":"notifications"},{"name":"today"},{"name":"media"}]}'
       } -ParameterFilter { $LiteralPath -like "*zpack.json" }
       Mock Test-Path { $true } -ParameterFilter { $LiteralPath -like "*surface-*.html" }
       Test-SurfaceZebarPack "internal" | Should -BeTrue

@@ -228,6 +228,11 @@ button.volume-card:hover,
 }
 
 .media-copy {
+  background: transparent;
+  border: 0;
+  padding: 3px 2px;
+  text-align: left;
+  cursor: pointer;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -526,4 +531,18 @@ button.stat-card:hover {
   .clock-card:has(.media-card):has(.agenda-summary) :is(.clock-date, .clock-divider) {
     display: none;
   }
+}
+
+.inbox { position: relative; }
+.unseen {
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  padding: 0 3px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--surface);
+  font: 700 9px/13px 'Segoe UI', sans-serif;
+  min-width: 13px;
+  box-shadow: 0 0 0 1px var(--surface);
 }

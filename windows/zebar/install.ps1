@@ -88,7 +88,7 @@ try {
 } catch {
   throw "Cannot parse Zebar widget pack: $sourcePack"
 }
-$panelNames = @("agents", "system", "controls", "notifications", "today")
+$panelNames = @("agents", "system", "controls", "notifications", "today", "media")
 $expectedWidgets = @("bar", "surface-bar") + $panelNames
 if ($pack.name -ne "zetshell" -or (Compare-Object $expectedWidgets @($pack.widgets.name))) {
   throw "Unexpected Zebar widget pack identity."
@@ -108,7 +108,13 @@ if ($DeviceProfile -eq "surface") {
   $selectedWidget.presets[0].monitorSelection.match = $InternalMonitorName
 }
 $panels = foreach ($name in $panelNames) {
-  $pack.widgets | Where-Object name -eq $name
+  $panel = $pack.widgets | Where-Object name -eq $name
+  if ($name -eq "controls" -and $DeviceProfile -ne "surface") {
+    $panel.privileges.shellCommands = @($panel.privileges.shellCommands | Where-Object {
+      $_.argsRegex -notmatch "Set-Brightness"
+    })
+  }
+  $panel
 }
 $selectedWidgets = @($selectedWidget) + $panels
 

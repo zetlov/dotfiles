@@ -1,4 +1,5 @@
 import './index.css';
+import { createInbox } from './notification-bar';
 import { createToday } from './today-bar';
 import { invoke } from '@tauri-apps/api/core';
 import { createAgentBar } from './agent-bar';
@@ -41,7 +42,8 @@ import {
   sortWorkspaces,
 } from './view-model';
 import { createInfoLink } from './panel-link';
-import { startGpuMonitor, type GpuMetrics } from './gpu-monitor';
+import { startBrightnessWatch } from './brightness';
+import { startGpuMonitor, type GpuMetrics, type SpawnGpuProcess } from './gpu-monitor';
 import {
   applyMonitorProfile,
   monitorProfiles,
@@ -110,19 +112,23 @@ function App(props: { profile: Profile }) {
     createSignal<string | null>(null);
   const [monitorStatus, setMonitorStatus] = createSignal<MonitorProfileStatus | null>(null);
   providers.onOutput(outputMap => setOutput(outputMap));
-  const stopGpu = startGpuMonitor(setGpuMetrics, async (program, args) => {
+  const spawnMonitor: SpawnGpuProcess = async (program, args) => {
     const child = await zebar.shellSpawn(program, [...args]);
     return {
       ...child,
       // Zebar 3.3.1 expects pid rather than the JS wrapper's processId.
       kill: () => void invoke('shell_kill', { pid: child.processId })
-        .catch(() => console.warn('GPU monitor cleanup failed')),
+        .catch(() => console.warn('Monitor cleanup failed')),
     };
-  }, props.profile);
-  window.addEventListener('pagehide', stopGpu, { once: true });
+  };
+  const [brightness, setBrightness] = createSignal<number | null>(null);
+  const stopGpu = startGpuMonitor(setGpuMetrics, spawnMonitor, props.profile);
+  const stopBrightness = surface ? startBrightnessWatch(setBrightness, spawnMonitor) : undefined;
+  const stopMonitors = () => { stopGpu(); stopBrightness?.(); };
+  window.addEventListener('pagehide', stopMonitors, { once: true });
   onCleanup(() => {
-    window.removeEventListener('pagehide', stopGpu);
-    stopGpu();
+    window.removeEventListener('pagehide', stopMonitors);
+    stopMonitors();
   });
   const refreshMonitorStatus = async () => {
     setMonitorStatus(await probeMonitorProfiles(
@@ -131,7 +137,7 @@ function App(props: { profile: Profile }) {
   };
   if (!surface) onMount(() => void refreshMonitorStatus());
 
-  const peek = createPeek(() => output.audio?.defaultPlaybackDevice);
+  const peek = createPeek(() => output.audio?.defaultPlaybackDevice, brightness);
   const today = createToday(props.profile);
   const agents = createAgentBar(() => output.glazewm, props.profile);
   const cpuHistory = trackUsage(() => output.cpu?.usage);
@@ -150,13 +156,20 @@ function App(props: { profile: Profile }) {
     cpuHistory: cpuHistory(), gpuHistory: gpuHistory(), ramHistory: ramHistory(),
   }), () => setSystemError(true));
 
-  const [notificationsError, setNotificationsError] = createSignal(false);
-  const toggleNotifications = createInfoLink('notifications', () => 'ready', () => setNotificationsError(true));
+  const [mediaError, setMediaError] = createSignal(false);
+  const toggleMedia = createInfoLink('media', () => 'ready', () => setMediaError(true));
+  function openMedia(event: MouseEvent & { currentTarget: HTMLElement }) {
+    event.preventDefault();
+    setMediaError(false);
+    void toggleMedia(event.currentTarget);
+  }
 
+  const inbox = createInbox();
   const [controlsError, setControlsError] = createSignal(false);
-  const toggleControls = createInfoLink('controls', () => getNetworkPresentation(
-    output.network?.defaultInterface?.type, output.network?.defaultGateway?.ssid,
-  ).label, () => setControlsError(true));
+  const toggleControls = createInfoLink('controls', () => JSON.stringify({
+    network: getNetworkPresentation(output.network?.defaultInterface?.type, output.network?.defaultGateway?.ssid).label,
+    surface, brightness: brightness(),
+  }), () => setControlsError(true));
 
   const adjustVolume = (delta: number) => {
     const volume = output.audio?.defaultPlaybackDevice?.volume;
@@ -293,8 +306,9 @@ function App(props: { profile: Profile }) {
                 </button>
                 <button
                   class="icon-button media-control media-play"
+                  onContextMenu={openMedia}
                   onClick={() => void output.media?.togglePlayPause()}
-                  title={session().isPlaying ? 'Pause' : 'Play'}
+                  title={mediaError() ? 'Panel unavailable · retry' : 'Right-click for Now playing'}
                   aria-label={session().isPlaying ? 'Pause' : 'Play'}
                 >
                   <Show when={session().isPlaying} fallback={<Play size={13} fill="currentColor" />}>
@@ -310,7 +324,8 @@ function App(props: { profile: Profile }) {
                   <SkipForward size={13} strokeWidth={2.2} />
                 </button>
               </div>
-              <div class="media-copy">
+              <button class="media-copy" aria-label="Now playing" aria-haspopup="dialog"
+                onClick={openMedia} title={mediaError() ? 'Panel unavailable · retry' : 'Now playing'}>
                 <span class="media-text" title={getMediaText(session().title, session().artist)}>
                   {getMediaText(session().title, session().artist)}
                 </span>
@@ -325,7 +340,7 @@ function App(props: { profile: Profile }) {
                     }}
                   />
                 </span>
-              </div>
+              </button>
             </div>
           )}
         </Show>
@@ -453,16 +468,17 @@ function App(props: { profile: Profile }) {
             </button>
           )}
         </Show>
-        <button class="icon-button controls-toggle" aria-label="Notifications"
-          aria-haspopup="dialog" title={notificationsError() ? 'Panel unavailable · retry' : 'Notifications'}
-          onClick={event => {
-            setNotificationsError(false);
-            void toggleNotifications(event.currentTarget);
-          }}>
+        <button class="icon-button controls-toggle inbox" aria-label="Notifications"
+          aria-haspopup="dialog" title={inbox.failed() ? 'Panel unavailable · retry' :
+            inbox.count() ? inbox.count() + ' new notifications' : 'Notifications'}
+          onClick={event => void inbox.toggle(event.currentTarget)}>
           <Bell size={15} />
+          <Show when={inbox.count() > 0}>
+            <span class="unseen">{inbox.count() > 99 ? '99+' : inbox.count()}</span>
+          </Show>
         </button>
-        <button class="icon-button controls-toggle" aria-label="Control center"
-          aria-haspopup="dialog" title={controlsError() ? 'Panel unavailable · retry' : 'Control center'}
+        <button class="icon-button controls-toggle" aria-label="Control center" onContextMenu={openMedia}
+          aria-haspopup="dialog" title={controlsError() ? 'Panel unavailable · retry' : 'Control center · Right-click for media'}
           onClick={event => {
             setControlsError(false);
             void toggleControls(event.currentTarget);

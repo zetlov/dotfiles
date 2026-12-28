@@ -28,6 +28,7 @@ export const notificationEvents = {
   request: 'zetshell:request-notifications',
   state: 'zetshell:notifications',
   dismiss: 'zetshell:dismiss-notifications',
+  action: 'zetshell:notification-action',
 };
 
 export const todayEvents = {
@@ -37,7 +38,17 @@ export const todayEvents = {
   refresh: 'zetshell:refresh-today',
 };
 
-type PanelName = 'agents' | 'system' | 'controls' | 'notifications' | 'today';
+export const mediaEvents = {
+  request: 'zetshell:request-media',
+  state: 'zetshell:media',
+  dismiss: 'zetshell:dismiss-media',
+};
+
+const infoChannels = {
+  system: systemEvents, controls: controlsEvents, notifications: notificationEvents,
+  today: todayEvents, media: mediaEvents,
+};
+type PanelName = 'agents' | keyof typeof infoChannels;
 
 export async function findWidget(name: PanelName | 'bar' | 'surface-bar') {
   const title = `Zebar - ${currentWidget().packId} / ${name}`;
@@ -86,16 +97,16 @@ export function createPanelLink(
 }
 
 export function createInfoLink(
-  name: 'system' | 'controls' | 'notifications' | 'today', snapshot: () => Telemetry | string, failed: () => void,
+  name: keyof typeof infoChannels, snapshot: (label: string) => Telemetry | string, failed: () => void,
 ) {
-  const channel = { system: systemEvents, controls: controlsEvents, notifications: notificationEvents, today: todayEvents }[name];
+  const channel = infoChannels[name];
   onMount(() => {
     const bar = currentWidget().tauriWindow;
     const listener = bar.listen<string>(channel.request, async ({ payload }) => {
       try {
         const panel = await findWidget(name);
         if (panel && panel.label === payload) {
-          await bar.emitTo(panel.label, channel.state, snapshot());
+          await bar.emitTo(panel.label, channel.state, snapshot(panel.label));
         }
       } catch {
         failed();
@@ -111,7 +122,7 @@ function makeToggle(
   name: PanelName, count: () => number, failed: () => void, reset?: () => void,
 ) {
   let opening = false;
-  const dismiss = { agents: events, system: systemEvents, controls: controlsEvents, notifications: notificationEvents, today: todayEvents }[name].dismiss;
+  const dismiss = { agents: events, ...infoChannels }[name].dismiss;
   return async (button: HTMLElement) => {
     if (opening) return;
     opening = true;

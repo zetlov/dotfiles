@@ -33,3 +33,7 @@ export function volumeChanged(previous?: Level, current?: Level): boolean {
   return !!previous && !!current &&
     (previous.volume !== current.volume || previous.isMuted !== current.isMuted);
 }
+
+export function brightnessChanged(previous: number | null, current: number | null): boolean {
+  return previous !== null && current !== null && previous !== current;
+}

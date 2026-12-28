@@ -39,6 +39,10 @@
           {
             "program": "C:\\Windows\\System32\\wsl.exe",
             "argsRegex": "^-d archlinux --cd ~ --exec /usr/bin/python3 -I dotfiles/windows/zebar/today\\.py$"
+          },
+          {
+            "program": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+            "argsRegex": "^-Mta -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command & \"\\$env:USERPROFILE\\\\\\.glzr\\\\zebar\\\\zetshell\\\\dist\\\\Notifications\\.ps1\"$"
           }
         ]
       },
@@ -89,6 +93,14 @@
           {
             "program": "C:\\Windows\\System32\\wsl.exe",
             "argsRegex": "^-d alarm --cd ~ --exec /usr/bin/python3 -I dotfiles/windows/zebar/today\\.py$"
+          },
+          {
+            "program": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+            "argsRegex": "^-Mta -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command & \"\\$env:USERPROFILE\\\\\\.glzr\\\\zebar\\\\zetshell\\\\dist\\\\Notifications\\.ps1\"$"
+          },
+          {
+            "program": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+            "argsRegex": "^-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command & \"\\$env:USERPROFILE\\\\\\.glzr\\\\zebar\\\\zetshell\\\\dist\\\\Watch-Brightness\\.ps1\"$"
           }
         ]
       },
@@ -165,6 +177,10 @@
           {
             "program": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
             "argsRegex": "^-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command & \"\\$env:USERPROFILE\\\\\\.glzr\\\\zebar\\\\zetshell\\\\dist\\\\Control-Desktop\\.ps1\" -Action (Status|BluetoothOn|BluetoothOff|WiFiOn|WiFiOff|WiFiSettings|BluetoothSettings|SoundSettings|Output -Device \"\\{0\\.0\\.0\\.00000000\\}\\.\\{[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\\}\")$"
+          },
+          {
+            "program": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+            "argsRegex": "^-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command & \"\\$env:USERPROFILE\\\\\\.glzr\\\\zebar\\\\zetshell\\\\dist\\\\Set-Brightness\\.ps1\" -Level (100|[1-9]?[0-9])$"
           }
         ]
       },
@@ -185,7 +201,7 @@
         "shellCommands": [
           {
             "program": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
-            "argsRegex": "^-Mta -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command & \"\\$env:USERPROFILE\\\\\\.glzr\\\\zebar\\\\zetshell\\\\dist\\\\Notifications\\.ps1\"( -Dismiss [0-9]{1,10})?$"
+            "argsRegex": "^-Mta -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command & \"\\$env:USERPROFILE\\\\\\.glzr\\\\zebar\\\\zetshell\\\\dist\\\\Notifications\\.ps1\" -Dismiss [0-9]{1,10}$"
           }
         ]
       },
@@ -211,6 +227,27 @@
           {
             "program": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
             "argsRegex": "^-NoProfile -NonInteractive -Command Start-Process \"todoist://task\\?id=[A-Za-z0-9_-]{1,64}\"$"
+          }
+        ]
+      },
+      "presets": []
+    },
+    {
+      "name": "media",
+      "htmlPath": "./dist/media.html",
+      "zOrder": "top_most",
+      "shownInTaskbar": false,
+      "focused": true,
+      "resizable": false,
+      "transparent": true,
+      "includeFiles": [
+        "dist/**/*"
+      ],
+      "privileges": {
+        "shellCommands": [
+          {
+            "program": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+            "argsRegex": "^-Mta -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command & \"\\$env:USERPROFILE\\\\\\.glzr\\\\zebar\\\\zetshell\\\\dist\\\\Media\\.ps1\"( -SeekBasisPoints ([0-9]{1,4}|10000) -Track [a-f0-9]{64})?$"
           }
         ]
       },

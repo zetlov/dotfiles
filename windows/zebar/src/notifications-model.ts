@@ -23,3 +23,17 @@ export function notices(text: string): Notice[] {
   }
   return rows.sort((a, b) => b.time - a.time);
 }
+
+export function unseen(rows: readonly Notice[], seenThrough: number) {
+  return rows.filter(item => item.time > seenThrough).length;
+}
+
+// Keep expanded details, scroll position and pending confirmations on unchanged cards.
+export function mergeNotices(previous: readonly Notice[], incoming: Notice[]) {
+  const existing = new Map(previous.map(item => [item.id, item]));
+  return incoming.map(item => {
+    const prior = existing.get(item.id);
+    return prior && prior.time === item.time && prior.title === item.title &&
+      prior.app === item.app && prior.body === item.body ? prior : item;
+  });
+}

@@ -6,7 +6,7 @@ This widget pack adapts the Arch Zetshell Quickshell bar for Windows and
 GlazeWM. It uses Zebar's official providers and a bundled SolidJS application,
 so the running bar does not load JavaScript from a CDN.
 
-Both profiles share the bar and its five on-demand panels. The bar includes:
+Both profiles share the bar and its six on-demand panels. The bar includes:
 
 - GlazeWM workspaces with click-to-focus actions and the active app name
 - a centered panel with date and `HH:mm:ss` clock
@@ -78,13 +78,31 @@ revoke it at the provider.
 ## Notifications
 
 Click the bell next to the control center for the latest 200 Windows app
-notifications. Filter by app and expand a title to read its text. Use Refresh
-to reload while pinned. The panel requests a snapshot on open or refresh
-only. It keeps the text in memory and requires Windows notification access.
-The first load can take several seconds.
+notifications. Filter by app and expand a title to read its text. The bar reads
+notifications at startup and every minute. Opening the panel shows the
+cached list and refreshes snapshots older than 15 seconds. Use Refresh for
+an immediate update. Windows notification access is required. The first
+load can take several seconds.
+
+The badge counts remaining notifications newer than the last snapshot
+viewed here, starting at bar startup on first use. Only the timestamp is
+saved. Notification text stays in memory. This is independent of Windows
+read status.
 
 The X on a card asks for confirmation. Remove dismisses that notification
 from Windows too. Closing the panel leaves notifications intact.
+
+## Media and feedback
+
+Click the track title, or right-click Play or the control center button.
+The media panel follows the current Windows session. Artwork and seeking
+depend on player support. Seeking checks the track identity again before
+changing playback position.
+
+Changes to output volume, mute or supported Surface brightness show a
+brief meter in the center of the bar. Surface shows a brightness slider
+in the control center when WMI identifies one usable internal display.
+It selects the closest supported level.
 
 ## Control center
 
@@ -210,7 +228,7 @@ For Surface, pass `-DeviceProfile surface` and the validated internal-panel
 GDI name (for example, `-InternalMonitorName '\\.\DISPLAY1'`). The installer
 selects `surface-bar` with its `internal-monitor` preset. Desktop uses
 `bar` with `primary-monitor`. Both packs include `agents`, `system`, `controls`,
-`notifications` and `today`. Each deployed entry page has a content hash in its
+`notifications`, `today` and `media`. Each deployed entry page has a content hash in its
 filename so WebView loads updated assets after a restart.
 
 The Surface GlazeWM configuration also starts this preset at login, so the

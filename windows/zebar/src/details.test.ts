@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { appNames, weekDays, formatRate, appendSample, volumeChanged } from './details';
+import { brightnessChanged, appNames, weekDays, formatRate, appendSample, volumeChanged } from './details';
 
 test('collects windows in nested splits, retaining repeated apps', () => {
   assert.deepEqual(appNames([{ processName: 'Code.exe' }, { children: [
@@ -38,4 +38,11 @@ test('volume feedback ignores startup, disappearance and unrelated updates', () 
   assert.equal(volumeChanged(initial, {...initial}), false);
   assert.equal(volumeChanged(initial, {...initial, isMuted: true}), true);
   assert.equal(volumeChanged(initial, {...initial, volume: 55}), true);
+});
+
+test('brightness feedback only follows changes between actual samples', () => {
+  assert.equal(brightnessChanged(null, 20), false);
+  assert.equal(brightnessChanged(60, null), false);
+  assert.equal(brightnessChanged(20, 20), false);
+  assert.equal(brightnessChanged(20, 0), true);
 });

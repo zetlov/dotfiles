@@ -1,9 +1,9 @@
 import { Bell, RefreshCw, X } from 'lucide-solid';
-import { createMemo, createSignal, For, onMount, Show } from 'solid-js';
+import { createMemo, createSignal, For, Show } from 'solid-js';
 import { render } from 'solid-js/web';
-import { shellExec } from 'zebar';
+import { currentWidget, shellExec } from 'zebar';
 import { program } from './controls-model';
-import { notices, notificationArgs, type Notice } from './notifications-model';
+import { mergeNotices, notices, notificationArgs, type Notice } from './notifications-model';
 import { notificationEvents } from './panel-link';
 import { createPopup } from './popup';
 import './panel.css';
@@ -14,9 +14,11 @@ const date = new Intl.DateTimeFormat(undefined, {
 });
 
 function Panel() {
-  const popup = createPopup(notificationEvents, payload => payload === 'ready');
+
   const [rows, setRows] = createSignal<Notice[]>([]);
-  const [busy, setBusy] = createSignal(false);
+  const [syncing, setSyncing] = createSignal(true);
+  const [removing, setRemoving] = createSignal(false);
+  const busy = () => removing() || syncing();
   const [error, setError] = createSignal('');
   const [app, setApp] = createSignal('');
   const [confirm, setConfirm] = createSignal<Notice>();
@@ -28,29 +30,58 @@ function Panel() {
     setConfirm(undefined);
   }
 
-  async function run(target?: Notice) {
-    if (busy()) return;
-    setBusy(true);
-    setError('');
-    setConfirm(undefined);
+  const panel = currentWidget();
+  let revision = -1;
+  const popup = createPopup<string>(notificationEvents, text => {
+    if (text === 'ready') return true;
     try {
-      const result = await shellExec(program, notificationArgs(target?.id));
-      if (result.code !== 0) throw new Error('Notification command failed');
-      setRows(target ? rows().filter(row => row !== target) : notices(result.stdout));
-      if (!apps().includes(app())) filter('');
+      const packet = JSON.parse(text);
+      if (!Number.isSafeInteger(packet.revision)) return false;
+      if (packet.revision < revision) return true;
+      const next = mergeNotices(rows(), notices(JSON.stringify(packet.rows)));
+      revision = packet.revision;
+      setRows(next);
+      if (confirm() && !next.includes(confirm()!)) setConfirm(undefined);
+      if (app() && !apps().includes(app())) filter('');
+      setSyncing(packet.loading);
+      setError(packet.error ? 'Cannot load notifications. Check Windows notification access and retry.' : '');
+      void notify('seen');
+      return true;
     } catch {
-      setError(target ? 'Could not dismiss. Refresh and try again.' :
-        'Cannot load notifications. Check Windows notification access and retry.');
-    } finally {
-      setBusy(false);
+      setError('Invalid notification response.');
+      return false;
+    }
+  });
+
+  async function notify(action: 'seen' | 'refresh' | 'dismissed', id?: number) {
+    try {
+      await panel.tauriWindow.emitTo(popup.owner(), notificationEvents.action,
+        { action, label: panel.id, revision, id });
+    } catch {
+      setError('Bar connection failed. Reopen notifications.');
     }
   }
 
-  onMount(() => void run());
+  async function dismiss(target: Notice) {
+    if (removing() || !rows().includes(target)) return;
+    setRemoving(true);
+    setConfirm(undefined);
+    try {
+      const result = await shellExec(program, notificationArgs(target.id));
+      if (result.code !== 0) throw new Error('Notification command failed');
+      setRows(rows().filter(row => row !== target));
+      if (!apps().includes(app())) filter('');
+      await notify('dismissed', target.id);
+    } catch {
+      setError('Could not dismiss. Refresh and try again.');
+    } finally {
+      setRemoving(false);
+    }
+  }
 
   return <main class="notifications">
     <header><Bell size={17} /><h1>Notifications</h1>
-      <button class="icon" aria-label="Refresh" disabled={busy()} onClick={() => void run()}>
+      <button class="icon" aria-label="Refresh" disabled={busy()} onClick={() => void notify('refresh')}>
         <RefreshCw size={15} />
       </button>
       <popup.Controls />
@@ -72,7 +103,7 @@ function Panel() {
           <div class="source">
             <strong class="truncate">{row.app}</strong>
             <time>{date.format(row.time)}</time>
-            <button class="icon" aria-label="Dismiss" title="Dismiss from Windows" disabled={busy()}
+            <button class="icon" aria-label="Dismiss" title="Dismiss from Windows" disabled={removing()}
               onClick={() => setConfirm(row)}><X size={14} /></button>
           </div>
           <details>
@@ -82,7 +113,7 @@ function Panel() {
           <Show when={confirm() === row}>
             <div class="confirm">Dismiss from Windows?
               <button onClick={() => setConfirm(undefined)}>Cancel</button>
-              <button onClick={() => void run(row)}>Remove</button>
+              <button disabled={removing()} onClick={() => void dismiss(row)}>Remove</button>
             </div>
           </Show>
         </article>

@@ -1,8 +1,9 @@
-import { Bluetooth, Check, ChevronRight, Mic, MicOff, SlidersHorizontal, Volume2, VolumeX, Wifi } from 'lucide-solid';
+import { Bluetooth, Check, ChevronRight, Mic, MicOff, SlidersHorizontal, Sun, Volume2, VolumeX, Wifi } from 'lucide-solid';
 import { createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import { createStore } from 'solid-js/store';
 import { render } from 'solid-js/web';
 import { createProviderGroup, shellExec, type AudioDevice } from 'zebar';
+import { brightnessArgs, parseControls } from './brightness';
 import { canSelect, controlArgs, nextRadioAction, parseRadios, program, type Action, type Radio } from './controls-model';
 import { controlsEvents } from './panel-link';
 import { createPopup } from './popup';
@@ -16,13 +17,16 @@ function Panel() {
   const [output, setOutput] = createStore(providers.outputMap);
   providers.onOutput(map => setOutput(map));
   const [network, setNetwork] = createSignal('');
+  const [brightness, setBrightness] = createSignal<number | null>(null);
   const [radios, setRadios] = createSignal<ReturnType<typeof parseRadios>>();
-  const [pending, setPending] = createSignal<Action>();
+  const [pending, setPending] = createSignal<Action | 'Brightness'>();
   const [confirm, setConfirm] = createSignal<Radio>();
   const [error, setError] = createSignal('');
-  const popup = createPopup<unknown>(controlsEvents, label => {
-    if (typeof label !== 'string') return false;
-    setNetwork(label);
+  const popup = createPopup<unknown>(controlsEvents, payload => {
+    const state = parseControls(payload);
+    if (!state) return false;
+    setNetwork(state.network);
+    setBrightness(state.brightness);
     return true;
   });
   const playback = () => output.audio?.defaultPlaybackDevice;
@@ -95,6 +99,38 @@ function Panel() {
     setError('Audio change failed. Check the device.');
   }
 
+  function Brightness() {
+    const [draft, setDraft] = createSignal<number>();
+    const value = () => draft() ?? brightness() ?? 0;
+    async function change(level: number) {
+      if (pending() || brightness() === null) return;
+      setPending('Brightness');
+      setConfirm(undefined);
+      setError('');
+      try {
+        const result = await shellExec(program, brightnessArgs(level));
+        if (result.code !== 0) throw new Error('Command failed');
+        // Bridge the gap until the next state sample reports the hardware level.
+        setBrightness(level);
+      } catch {
+        setError('Brightness change failed. Check Windows display settings.');
+      } finally {
+        setPending(undefined);
+        setDraft(undefined);
+      }
+    }
+    return <section>
+      <h2>Display</h2>
+      <div class="level-control">
+        <span class="icon" aria-hidden="true"><Sun size={17} /></span>
+        <input type="range" aria-label="Brightness" min="0" max="100" value={value()} disabled={!!pending()}
+          onInput={event => setDraft(event.currentTarget.valueAsNumber)}
+          onChange={event => void change(event.currentTarget.valueAsNumber)} />
+        <output>{value()}%</output>
+      </div>
+    </section>;
+  }
+
   function Level(props: { device: AudioDevice; input: boolean }) {
     const device = () => props.device;
     const [draft, setDraft] = createSignal<number>();
@@ -132,6 +168,7 @@ function Panel() {
     <div class="list">
       <div class="radios"><RadioCard kind="WiFi" /><RadioCard kind="Bluetooth" /></div>
       <div class="connection truncate">Network · {network() || 'Checking…'}</div>
+      <Show when={brightness() !== null}><Brightness /></Show>
       <section>
         <h2>Audio <button disabled={!!pending()} onClick={() => void run('SoundSettings')}>Sound settings ›</button></h2>
         <Show when={playback()} fallback={<small>No output device</small>}>
