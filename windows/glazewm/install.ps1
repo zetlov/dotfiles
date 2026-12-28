@@ -538,6 +538,21 @@ $runStartupApps = $DeviceProfile -eq "desktop"
 $managedZebarWidgetName = if ($DeviceProfile -eq "surface") {
   "surface-bar"
 } else { "bar" }
+# Suspend periodic recovery across pack replacement and rollback, including profile changes.
+$barMutex = [Threading.Mutex]::new($false, "Local\DotfilesSurfaceZebar")
+$barLock = $false
+try {
+  try {
+    $barLock = $barMutex.WaitOne([TimeSpan]::FromSeconds(15))
+  } catch [Threading.AbandonedMutexException] {
+    $barLock = $true
+  }
+  if (-not $barLock) { throw "Timed out waiting for the Surface Zebar check." }
+} catch {
+  $barMutex.Dispose()
+  throw
+}
+
 try {
   if ($PreserveZebarRuntime -and -not $managerWasRunning) {
     throw (
@@ -667,14 +682,6 @@ try {
     }
   }
 
-  if (
-    $DeviceProfile -eq "surface" -and
-    -not $PreserveZebarRuntime -and
-    $null -eq (Get-ZetshellZebarProcess -WidgetName $managedZebarWidgetName)
-  ) {
-    Start-ManagedZebar -ZebarState $zebarState
-  }
-
   $daemonDeadline = (Get-Date).AddSeconds($StartupTimeoutSeconds)
   $daemon = $null
   do {
@@ -716,7 +723,9 @@ try {
     }
   }
 
-  if (-not $PreserveZebarRuntime) {
+  if ($DeviceProfile -eq "surface" -and -not $PreserveZebarRuntime) {
+    Wait-SurfaceZebar -TimeoutSeconds $ZebarStartupTimeoutSeconds
+  } elseif (-not $PreserveZebarRuntime) {
     $zebarDeadline = (Get-Date).AddSeconds($ZebarStartupTimeoutSeconds)
     $zebarProcess = $null
     do {
@@ -792,227 +801,233 @@ try {
   }
   $installationSucceeded = $true
 } finally {
-  if (-not $installationSucceeded -and $preserveStartedRuntime) {
-    if (-not (Wait-GlazeWMReady `
-      -CliPath $GlazeWMPath `
-      -TimeoutSeconds $StartupTimeoutSeconds
-    )) {
-      if ($null -ne $manager -and -not $manager.HasExited) {
-        throw (
-          "The newly started GlazeWM manager is alive but its IPC server " +
-          "is unreachable. Runtime files were preserved for recovery."
-        )
-      }
-      $manager = Start-Process `
-        -FilePath $ManagerPath `
-        -ArgumentList @("start", "--config=`"$liveConfig`"") `
-        -PassThru
+  try {
+    if (-not $installationSucceeded -and $preserveStartedRuntime) {
       if (-not (Wait-GlazeWMReady `
         -CliPath $GlazeWMPath `
         -TimeoutSeconds $StartupTimeoutSeconds
       )) {
-        throw (
-          "GlazeWM recovery failed after installation validation failed. " +
-          "Runtime files were preserved."
-        )
+        if ($null -ne $manager -and -not $manager.HasExited) {
+          throw (
+            "The newly started GlazeWM manager is alive but its IPC server " +
+            "is unreachable. Runtime files were preserved for recovery."
+          )
+        }
+        $manager = Start-Process `
+          -FilePath $ManagerPath `
+          -ArgumentList @("start", "--config=`"$liveConfig`"") `
+          -PassThru
+        if (-not (Wait-GlazeWMReady `
+          -CliPath $GlazeWMPath `
+          -TimeoutSeconds $StartupTimeoutSeconds
+        )) {
+          throw (
+            "GlazeWM recovery failed after installation validation failed. " +
+            "Runtime files were preserved."
+          )
+        }
       }
-    }
-    if (-not $startedRuntimeAutostartRegistered) {
-      try {
+      if (-not $startedRuntimeAutostartRegistered) {
+        try {
+          if (-not (Test-Path -LiteralPath $runKey)) {
+            New-Item -Path $runKey | Out-Null
+          }
+          Set-ItemProperty `
+            -Path $runKey `
+            -Name "GlazeWM" `
+            -Value "`"$ManagerPath`"" `
+            -Type String
+          $startedRuntimeAutostartRegistered = $true
+        } catch {
+          Write-Warning (
+            "GlazeWM is preserved for this session, but autostart could not " +
+            "be registered: " + $_.Exception.Message
+          )
+        }
+      }
+      $preservedScope = if ($startedRuntimeAutostartRegistered) {
+        "config, runtime files, and autostart entry were"
+      } else {
+        "config and runtime files were"
+      }
+      Write-Warning (
+        "GlazeWM started before installation failed. Its $preservedScope " +
+        "preserved to avoid orphaning cloaked windows. Run this installer " +
+        "again to finish validation."
+      )
+    } elseif (-not $installationSucceeded) {
+      if (
+        $null -ne $surfaceWatcherProcess -and
+        -not $surfaceWatcherProcess.HasExited
+      ) {
+        Stop-GlazeProcessTree `
+          -ProcessId $surfaceWatcherProcess.Id `
+          -ErrorAction SilentlyContinue
+      }
+      if ($null -ne $startupAppsProcess -and -not $startupAppsProcess.HasExited) {
+        Stop-Process `
+          -Id $startupAppsProcess.Id `
+          -Force `
+          -ErrorAction SilentlyContinue
+      }
+      if ($zebarDeploymentChanged) {
+        Get-Process -Name "zebar" -ErrorAction SilentlyContinue |
+          Stop-Process -Force -ErrorAction SilentlyContinue
+        Remove-Item `
+          -LiteralPath $zebarDestination `
+          -Recurse `
+          -Force `
+          -ErrorAction SilentlyContinue
+        if ($zebarDestinationExisted) {
+          Copy-Item `
+            -LiteralPath $zebarSnapshot `
+            -Destination $zebarDestination `
+            -Recurse
+        }
+        if ($zebarWasRunningBeforeInstall -and $zebarDestinationExisted) {
+          Start-Process `
+            -FilePath $zebarState.ZebarPath `
+            -ArgumentList @(
+              "start-widget-preset",
+              "--pack", "zetshell",
+              "--widget-name", $previousZebarWidgetName,
+              "--preset", $previousZebarPresetName
+            ) `
+            -WindowStyle Hidden |
+            Out-Null
+        }
+      }
+      if (
+        $null -ne $startedDaemonProcess -and
+        -not $startedDaemonProcess.HasExited
+      ) {
+        try {
+        Stop-GlazeProcessTree -ProcessId $startedDaemonProcess.Id
+          Wait-GlazeHelperExit `
+            -ProcessId $startedDaemonProcess.Id `
+            -TimeoutSeconds $StartupTimeoutSeconds
+        } catch {
+          Write-Warning (
+            "Rollback could not stop the new automatic tiling helper: " +
+            $_.Exception.Message
+          )
+        }
+      }
+      if (
+        $null -ne $daemon -and
+        (
+          $null -eq $startedDaemonProcess -or
+          $daemon.ProcessId -ne $startedDaemonProcess.Id
+        )
+      ) {
+        try {
+          Stop-GlazeProcessTree -ProcessId $daemon.ProcessId
+        } catch {
+          # The rollback error below reports the complete recovery failure.
+        }
+      }
+      if ($null -ne $backupPath) {
+        Copy-Item -LiteralPath $backupPath -Destination $liveConfig -Force
+      } elseif (-not $liveConfigExisted) {
+        Remove-Item -LiteralPath $liveConfig -Force -ErrorAction SilentlyContinue
+      }
+
+      foreach ($snapshot in $runtimeSnapshots) {
+        if ($snapshot.Existed) {
+          Copy-Item `
+            -LiteralPath $snapshot.Snapshot `
+            -Destination $snapshot.Destination `
+            -Force
+        } else {
+          Remove-Item `
+            -LiteralPath $snapshot.Destination `
+            -Force `
+            -ErrorAction SilentlyContinue
+        }
+      }
+
+      if ($runValueExisted) {
         if (-not (Test-Path -LiteralPath $runKey)) {
           New-Item -Path $runKey | Out-Null
         }
         Set-ItemProperty `
           -Path $runKey `
           -Name "GlazeWM" `
-          -Value "`"$ManagerPath`"" `
+          -Value $previousRunValue `
           -Type String
-        $startedRuntimeAutostartRegistered = $true
-      } catch {
-        Write-Warning (
-          "GlazeWM is preserved for this session, but autostart could not " +
-          "be registered: " + $_.Exception.Message
-        )
-      }
-    }
-    $preservedScope = if ($startedRuntimeAutostartRegistered) {
-      "config, runtime files, and autostart entry were"
-    } else {
-      "config and runtime files were"
-    }
-    Write-Warning (
-      "GlazeWM started before installation failed. Its $preservedScope " +
-      "preserved to avoid orphaning cloaked windows. Run this installer " +
-      "again to finish validation."
-    )
-  } elseif (-not $installationSucceeded) {
-    if (
-      $null -ne $surfaceWatcherProcess -and
-      -not $surfaceWatcherProcess.HasExited
-    ) {
-      Stop-GlazeProcessTree `
-        -ProcessId $surfaceWatcherProcess.Id `
-        -ErrorAction SilentlyContinue
-    }
-    if ($null -ne $startupAppsProcess -and -not $startupAppsProcess.HasExited) {
-      Stop-Process `
-        -Id $startupAppsProcess.Id `
-        -Force `
-        -ErrorAction SilentlyContinue
-    }
-    if ($zebarDeploymentChanged) {
-      Get-Process -Name "zebar" -ErrorAction SilentlyContinue |
-        Stop-Process -Force -ErrorAction SilentlyContinue
-      Remove-Item `
-        -LiteralPath $zebarDestination `
-        -Recurse `
-        -Force `
-        -ErrorAction SilentlyContinue
-      if ($zebarDestinationExisted) {
-        Copy-Item `
-          -LiteralPath $zebarSnapshot `
-          -Destination $zebarDestination `
-          -Recurse
-      }
-      if ($zebarWasRunningBeforeInstall -and $zebarDestinationExisted) {
-        Start-Process `
-          -FilePath $zebarState.ZebarPath `
-          -ArgumentList @(
-            "start-widget-preset",
-            "--pack", "zetshell",
-            "--widget-name", $previousZebarWidgetName,
-            "--preset", $previousZebarPresetName
-          ) `
-          -WindowStyle Hidden |
-          Out-Null
-      }
-    }
-    if (
-      $null -ne $startedDaemonProcess -and
-      -not $startedDaemonProcess.HasExited
-    ) {
-      try {
-      Stop-GlazeProcessTree -ProcessId $startedDaemonProcess.Id
-        Wait-GlazeHelperExit `
-          -ProcessId $startedDaemonProcess.Id `
-          -TimeoutSeconds $StartupTimeoutSeconds
-      } catch {
-        Write-Warning (
-          "Rollback could not stop the new automatic tiling helper: " +
-          $_.Exception.Message
-        )
-      }
-    }
-    if (
-      $null -ne $daemon -and
-      (
-        $null -eq $startedDaemonProcess -or
-        $daemon.ProcessId -ne $startedDaemonProcess.Id
-      )
-    ) {
-      try {
-        Stop-GlazeProcessTree -ProcessId $daemon.ProcessId
-      } catch {
-        # The rollback error below reports the complete recovery failure.
-      }
-    }
-    if ($null -ne $backupPath) {
-      Copy-Item -LiteralPath $backupPath -Destination $liveConfig -Force
-    } elseif (-not $liveConfigExisted) {
-      Remove-Item -LiteralPath $liveConfig -Force -ErrorAction SilentlyContinue
-    }
-
-    foreach ($snapshot in $runtimeSnapshots) {
-      if ($snapshot.Existed) {
-        Copy-Item `
-          -LiteralPath $snapshot.Snapshot `
-          -Destination $snapshot.Destination `
-          -Force
-      } else {
-        Remove-Item `
-          -LiteralPath $snapshot.Destination `
+      } elseif (Test-Path -LiteralPath $runKey) {
+        Remove-ItemProperty `
+          -LiteralPath $runKey `
+          -Name "GlazeWM" `
           -Force `
           -ErrorAction SilentlyContinue
       }
-    }
-
-    if ($runValueExisted) {
-      if (-not (Test-Path -LiteralPath $runKey)) {
-        New-Item -Path $runKey | Out-Null
-      }
-      Set-ItemProperty `
-        -Path $runKey `
-        -Name "GlazeWM" `
-        -Value $previousRunValue `
-        -Type String
-    } elseif (Test-Path -LiteralPath $runKey) {
-      Remove-ItemProperty `
-        -LiteralPath $runKey `
-        -Name "GlazeWM" `
-        -Force `
-        -ErrorAction SilentlyContinue
-    }
-    if ($managerWasRunning -or $managerStartedByInstaller) {
-      try {
-        & $GlazeWMPath command wm-reload-config 2>$null | Out-Null
-        if ($LASTEXITCODE -ne 0) {
-          throw "GlazeWM rejected the restored config."
-        }
-      } catch {
-        Write-Warning (
-          "Rollback could not reload the previous GlazeWM config: " +
-          $_.Exception.Message
-        )
-      }
-    }
-    if ($daemonWasRunning) {
-      try {
-        $restoredDaemonDeadline = (Get-Date).AddSeconds(
-          $StartupTimeoutSeconds
-        )
-        do {
-          $restoredDaemon = Get-GlazeHelperProcess `
-            -ScriptPath $deployedDaemon
-          if ($null -ne $restoredDaemon) {
-            break
+      if ($managerWasRunning -or $managerStartedByInstaller) {
+        try {
+          & $GlazeWMPath command wm-reload-config 2>$null | Out-Null
+          if ($LASTEXITCODE -ne 0) {
+            throw "GlazeWM rejected the restored config."
           }
-          Start-Sleep -Milliseconds 250
-        } while ((Get-Date) -lt $restoredDaemonDeadline)
-        if ($null -eq $restoredDaemon) {
-          [void](Start-HiddenPowerShellScript -ScriptPath $deployedDaemon)
+        } catch {
+          Write-Warning (
+            "Rollback could not reload the previous GlazeWM config: " +
+            $_.Exception.Message
+          )
         }
-      } catch {
-        Write-Warning (
-          "Rollback could not restart the automatic tiling helper: " +
-          $_.Exception.Message
-        )
+      }
+      if ($daemonWasRunning) {
+        try {
+          $restoredDaemonDeadline = (Get-Date).AddSeconds(
+            $StartupTimeoutSeconds
+          )
+          do {
+            $restoredDaemon = Get-GlazeHelperProcess `
+              -ScriptPath $deployedDaemon
+            if ($null -ne $restoredDaemon) {
+              break
+            }
+            Start-Sleep -Milliseconds 250
+          } while ((Get-Date) -lt $restoredDaemonDeadline)
+          if ($null -eq $restoredDaemon) {
+            [void](Start-HiddenPowerShellScript -ScriptPath $deployedDaemon)
+          }
+        } catch {
+          Write-Warning (
+            "Rollback could not restart the automatic tiling helper: " +
+            $_.Exception.Message
+          )
+        }
+      }
+      if (
+        $surfaceWatcherWasRunning -and
+        $null -eq (Get-GlazeHelperProcess -ScriptPath $deployedSurfaceWatcher)
+      ) {
+        try {
+          [void](Start-HiddenPowerShellScript -ScriptPath $deployedSurfaceWatcher)
+        } catch {
+          Write-Warning (
+            "Rollback could not restart the Surface display watcher: " +
+            $_.Exception.Message
+          )
+        }
+      }
+      if (
+        $DeviceProfile -eq "desktop" -and
+        $null -ne $zebarState -and
+        -not $zebarDeploymentChanged -and
+        $null -eq (Get-ZetshellZebarProcess -WidgetName $managedZebarWidgetName)
+      ) {
+        Start-ManagedZebar -ZebarState $zebarState
       }
     }
-    if (
-      $surfaceWatcherWasRunning -and
-      $null -eq (Get-GlazeHelperProcess -ScriptPath $deployedSurfaceWatcher)
-    ) {
-      try {
-        [void](Start-HiddenPowerShellScript -ScriptPath $deployedSurfaceWatcher)
-      } catch {
-        Write-Warning (
-          "Rollback could not restart the Surface display watcher: " +
-          $_.Exception.Message
-        )
-      }
-    }
-    if (
-      $null -ne $zebarState -and
-      -not $zebarDeploymentChanged -and
-      $null -eq (Get-ZetshellZebarProcess -WidgetName $managedZebarWidgetName)
-    ) {
-      Start-ManagedZebar -ZebarState $zebarState
-    }
+    Remove-Item `
+      -LiteralPath $rollbackRoot `
+      -Recurse `
+      -Force `
+      -ErrorAction SilentlyContinue
+  } finally {
+    $barMutex.ReleaseMutex()
+    $barMutex.Dispose()
   }
-  Remove-Item `
-    -LiteralPath $rollbackRoot `
-    -Recurse `
-    -Force `
-    -ErrorAction SilentlyContinue
 }
 $state

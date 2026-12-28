@@ -156,3 +156,101 @@ $bytes = [Text.Encoding]::UTF8.GetBytes($json)
     }
   }
 }
+
+Describe "Surface bar recovery" {
+  BeforeAll {
+    Import-Module (Join-Path $PSScriptRoot "..\GlazeSurfaceDisplay.psm1") -Force
+  }
+
+  It "requires the same window to survive consecutive startup checks" {
+    InModuleScope GlazeSurfaceDisplay {
+      Mock Invoke-SurfaceZebarCheck {
+        if ($script:tick -eq 500) { return "Ready:1:1" }
+        if ($script:tick -eq 1000) { return "Starting" }
+        if ($script:tick -eq 1500) { return "Ready:1:2" }
+        return "Ready:2:3"
+      }
+      Mock Start-Sleep {}
+      Mock Get-SurfaceZebarTime { $script:tick += 500; $script:tick }
+      $script:tick = 0
+      Wait-SurfaceZebar -TimeoutSeconds 10
+      Should -Invoke Invoke-SurfaceZebarCheck -Exactly -Times 8
+    }
+  }
+
+  It "rechecks before launch and backs off after a missing widget" {
+    InModuleScope GlazeSurfaceDisplay {
+      Mock Get-SurfaceZebarSample { "Missing" }
+      Mock Start-Process {}
+      Mock Test-SurfaceZebarPack { $true }
+      Mock Get-SurfaceActiveDisplays { [pscustomobject]@{ IsInternal = $true; DeviceName = "internal" } }
+      $script:NextSurfaceLaunch = 0
+      Invoke-SurfaceZebarCheck | Should -Be "Starting"
+      Invoke-SurfaceZebarCheck | Should -Be "Missing"
+      Should -Invoke Start-Process -Exactly -Times 1 -ParameterFilter {
+        $WindowStyle -eq "Hidden" -and ($ArgumentList -join " ") -eq
+          "start-widget-preset --pack zetshell --widget-name surface-bar --preset internal-monitor"
+      }
+      Should -Invoke Get-SurfaceZebarSample -Times 3 -Exactly
+    }
+  }
+
+  It "reports the last failure instead of accepting a transient window" {
+    InModuleScope GlazeSurfaceDisplay {
+      Mock Invoke-SurfaceZebarCheck { "PortConflict" }
+      Mock Start-Sleep {}
+      Mock Get-SurfaceZebarTime { $script:tick += 500; $script:tick }
+      $script:tick = 0
+      { Wait-SurfaceZebar -TimeoutSeconds 2 } | Should -Throw "*PortConflict*"
+    }
+  }
+
+  It "never duplicates a preset that another startup command has just opened" {
+    InModuleScope GlazeSurfaceDisplay {
+      $script:samples = 0
+      $script:NextSurfaceLaunch = 0
+      Mock Get-SurfaceZebarSample {
+        $script:samples++
+        if ($script:samples -eq 1) { return "Missing" }
+        return "Ready:1:1"
+      }
+      Mock Start-Process {}
+      Mock Test-SurfaceZebarPack { $true }
+      Mock Get-SurfaceActiveDisplays { [pscustomobject]@{ IsInternal = $true; DeviceName = "internal" } }
+      Invoke-SurfaceZebarCheck | Should -Be "Ready:1:1"
+      Should -Invoke Start-Process -Times 0
+    }
+  }
+
+  It "retries an exited runtime at five seconds during installation" {
+    InModuleScope GlazeSurfaceDisplay {
+      $script:NextSurfaceLaunch = 0
+      $script:tick = 0
+      Mock Get-SurfaceZebarTime { $script:tick }
+      Mock Get-SurfaceZebarSample { "Missing" }
+      Mock Start-Process {}
+      Mock Test-SurfaceZebarPack { $true }
+      Mock Get-SurfaceActiveDisplays { [pscustomobject]@{ IsInternal = $true; DeviceName = "internal" } }
+      Invoke-SurfaceZebarCheck -Startup | Should -Be "Starting"
+      $script:tick = 4999
+      Invoke-SurfaceZebarCheck -Startup | Should -Be "Missing"
+      $script:tick = 5000
+      Invoke-SurfaceZebarCheck -Startup | Should -Be "Starting"
+      Should -Invoke Start-Process -Times 2 -Exactly
+    }
+  }
+
+  It "only accepts a deployed Surface preset bound to the current internal panel" {
+    InModuleScope GlazeSurfaceDisplay {
+      Mock Get-Content {
+        '{"name":"zetshell","widgets":[{"name":"surface-bar","htmlPath":"./dist/surface-abcdef0123456789.html",
+        "presets":[{"name":"internal-monitor","height":"42px","monitorSelection":{"type":"name","match":"internal"},
+        "dockToEdge":{"enabled":true,"edge":"top"}}]},{"name":"agents"},{"name":"system"},{"name":"controls"},
+        {"name":"notifications"},{"name":"today"}]}'
+      } -ParameterFilter { $LiteralPath -like "*zpack.json" }
+      Mock Test-Path { $true } -ParameterFilter { $LiteralPath -like "*surface-*.html" }
+      Test-SurfaceZebarPack "internal" | Should -BeTrue
+      Test-SurfaceZebarPack "other" | Should -BeFalse
+    }
+  }
+}

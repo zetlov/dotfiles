@@ -21,6 +21,24 @@ function Invoke-SurfaceDisplaySyncSafely {
   }
 }
 
+function Invoke-SurfaceBarWatch {
+  $guard = [Threading.Mutex]::new($false, "Local\DotfilesSurfaceZebar")
+  $locked = $false
+  try {
+    try {
+      $locked = $guard.WaitOne(0)
+    } catch [Threading.AbandonedMutexException] {
+      $locked = $true
+    }
+    if ($locked) { Invoke-SurfaceZebarCheck | Out-Null }
+  } catch {
+    Write-Warning "Surface bar check failed: $($_.Exception.Message)"
+  } finally {
+    if ($locked) { $guard.ReleaseMutex() }
+    $guard.Dispose()
+  }
+}
+
 $sourceIdentifier = "DotfilesSurfaceDisplaySettingsChanged"
 $watcherMutex = [Threading.Mutex]::new(
   $false,
@@ -48,6 +66,7 @@ try {
       -State $state `
       -NowMilliseconds $clock.ElapsedMilliseconds
   }
+  $nextBarCheck = 10000
   while ($true) {
     $event = Wait-Event -SourceIdentifier $sourceIdentifier -Timeout 1
     if ($null -ne $event) {
@@ -56,6 +75,10 @@ try {
         -State $state `
         -NowMilliseconds $clock.ElapsedMilliseconds
       $retryAttemptsRemaining = 3
+    }
+    if (-not $state.Pending -and $clock.ElapsedMilliseconds -ge $nextBarCheck) {
+      Invoke-SurfaceBarWatch
+      $nextBarCheck = $clock.ElapsedMilliseconds + 10000
     }
     if (Test-SurfaceDisplayDebounceReady `
       -State $state `

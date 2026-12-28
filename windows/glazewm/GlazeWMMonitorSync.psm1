@@ -724,6 +724,23 @@ public static class ZebarAppBarInterop {
   [DllImport("user32.dll")]
   public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
 
+  [StructLayout(LayoutKind.Sequential)]
+  public struct MonitorInfo {
+    public uint Size;
+    public Rect Monitor;
+    public Rect Work;
+    public uint Flags;
+  }
+
+  [DllImport("user32.dll")]
+  public static extern bool IsWindowVisible(IntPtr window);
+
+  [DllImport("user32.dll")]
+  public static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
+
+  [DllImport("user32.dll", ExactSpelling = true)]
+  public static extern bool GetMonitorInfoW(IntPtr monitor, ref MonitorInfo info);
+
   public const uint Register = 0;
   public const uint Unregister = 1;
   public const uint TopEdge = 1;
@@ -862,7 +879,7 @@ function Get-ZebarWindowDpi {
   return [ZebarAppBarInterop]::GetDpiForWindow($WindowHandle)
 }
 
-function Invoke-ZebarAppBarPositionRefresh {
+function Get-ZebarAlignedBounds {
   [CmdletBinding()]
   param(
     [Parameter(Mandatory = $true)][object]$Bar,
@@ -909,6 +926,19 @@ function Invoke-ZebarAppBarPositionRefresh {
     throw "The managed Zebar bar is not aligned with the $monitorDescription."
   }
 
+  return $expectedBounds
+}
+
+function Invoke-ZebarAppBarPositionRefresh {
+  [CmdletBinding()]
+  param(
+    [Parameter(Mandatory = $true)][object]$Bar,
+    [ValidateRange(1, 200)][int]$ExpectedReservedTop,
+    [object]$ExpectedMonitorBounds
+  )
+
+  $expectedBounds = Get-ZebarAlignedBounds @PSBoundParameters
+  $ExpectedReservedTop = $expectedBounds.Bottom - $expectedBounds.Top
   $data = New-Object ZebarAppBarInterop+AppBarData
   $data.Size = [Runtime.InteropServices.Marshal]::SizeOf($data)
   $data.Window = $Bar.MainWindowHandle
@@ -926,7 +956,7 @@ function Invoke-ZebarAppBarPositionRefresh {
     -Data $data
   if (-not (Test-ZebarAppBarBoundsEqual `
     -First $data.Bounds `
-    -Second $windowBounds
+    -Second $expectedBounds
   )) {
     throw "The approved AppBar bounds do not match the Zebar window."
   }
@@ -958,24 +988,38 @@ function Set-ZebarAppBarRegistration {
 function Restore-ZebarPrimaryReservation {
   param([object]$Bar, [int]$ExpectedReservedTop)
 
-  Invoke-ZebarAppBarPositionRefresh -Bar $Bar -ExpectedReservedTop $ExpectedReservedTop |
-    Out-Null
-  $reservedTop = Get-PrimaryReservedTop
-  if ($reservedTop -ge $ExpectedReservedTop) { return $reservedTop }
+  return Restore-ZebarReservation -Bar $Bar -ExpectedReservedTop $ExpectedReservedTop
+}
+
+function Restore-ZebarReservation {
+  param([object]$Bar, [int]$ExpectedReservedTop, [object]$MonitorBounds)
+
+  $refresh = @{ Bar = $Bar; ExpectedReservedTop = $ExpectedReservedTop }
+  $readTop = { Get-PrimaryReservedTop }
+  if ($null -ne $MonitorBounds) {
+    $refresh.ExpectedMonitorBounds = $MonitorBounds
+    $bounds = Get-ZebarAlignedBounds @refresh
+    $ExpectedReservedTop = $bounds.Bottom
+    $readTop = { Get-ZebarWorkTop $Bar.MainWindowHandle }
+  }
+  Invoke-ZebarAppBarPositionRefresh @refresh | Out-Null
+  $reservedTop = & $readTop
+  if ($null -eq $reservedTop -or $reservedTop -ge $ExpectedReservedTop) { return $reservedTop }
 
   # Setting the position can leave the work area unchanged if the Shell
   # no longer has an AppBar entry for this window.
   $windowHandle = $Bar.MainWindowHandle
   if (-not (Set-ZebarAppBarRegistration -WindowHandle $windowHandle -Registered $true)) {
-    return Get-PrimaryReservedTop
+    return (& $readTop)
   }
 
   $restored = $false
   try {
-    Invoke-ZebarAppBarPositionRefresh -Bar $Bar -ExpectedReservedTop $ExpectedReservedTop |
-      Out-Null
-    $reservedTop = Get-PrimaryReservedTop
-    $restored = $reservedTop -ge $ExpectedReservedTop
+    Invoke-ZebarAppBarPositionRefresh @refresh | Out-Null
+    $reservedTop = & $readTop
+    $restored = $reservedTop -eq $ExpectedReservedTop -or (
+      $null -eq $MonitorBounds -and $reservedTop -gt $ExpectedReservedTop
+    )
     return $reservedTop
   } finally {
     if (
@@ -985,6 +1029,55 @@ function Restore-ZebarPrimaryReservation {
       throw "Windows did not remove the unsuccessful Zebar AppBar registration."
     }
   }
+}
+
+function Get-ZebarWorkTop {
+  param([IntPtr]$Handle)
+
+  Initialize-ZebarAppBarInterop
+  if (-not [ZebarAppBarInterop]::IsWindowVisible($Handle)) { return }
+  $monitor = [ZebarAppBarInterop]::MonitorFromWindow($Handle, 0)
+  if ($monitor -eq [IntPtr]::Zero) { return }
+  $info = New-Object ZebarAppBarInterop+MonitorInfo
+  $info.Size = [Runtime.InteropServices.Marshal]::SizeOf($info)
+  if ([ZebarAppBarInterop]::GetMonitorInfoW($monitor, [ref]$info)) {
+    return $info.Work.Top
+  }
+}
+
+function Get-SurfaceZebarStatus {
+  param([Parameter(Mandatory = $true)][object]$Display)
+
+  $path = Join-Path $env:ProgramFiles "glzr.io\Zebar\zebar.exe"
+  $listener = Get-ZebarListener
+  $processes = @(Get-Process -Name zebar -ErrorAction SilentlyContinue)
+  if (@($processes | Where-Object { $_.Path -ne $path }).Count) { return "UnknownRuntime" }
+  if ($null -ne $listener -and $listener.OwningProcess -notin @($processes | ForEach-Object Id)) {
+    return "PortConflict"
+  }
+  if (!$processes.Count) { return "Missing" }
+  if (!$listener) { return "NoListener" }
+
+  $bar = Get-ZebarManagedBar -Processes $processes -WidgetName "surface-bar"
+  if (!$bar) {
+    if ($processes.Count -eq 1 -and $processes[0].Responding -and
+        $processes[0].MainWindowTitle -eq "com.glzr.zebar-siw" -and
+        (Find-ZebarBarHandle -ProcessId $processes[0].Id -WidgetName "surface-bar") -eq [IntPtr]::Zero) {
+      return "Missing"
+    }
+    return "WaitingForWindow"
+  }
+
+  $handle = $bar.MainWindowHandle
+  if (!$handle -or $handle -eq [IntPtr]::Zero) { return "NoHandle" }
+  $workTop = Get-ZebarWorkTop $handle
+  if ($null -eq $workTop) { return "NotVisible" }
+  $bounds = Get-ZebarAlignedBounds -Bar $bar -ExpectedReservedTop 42 -ExpectedMonitorBounds $Display
+  if ($workTop -lt $bounds.Bottom) {
+    $workTop = Restore-ZebarReservation -Bar $bar -ExpectedReservedTop 42 -MonitorBounds $Display
+  }
+  if ($workTop -ne $bounds.Bottom) { return "WrongWorkArea" }
+  return "Ready:$($bar.Id):$handle"
 }
 
 $script:NextZebarRecovery = [datetime]::MinValue
@@ -1345,6 +1438,7 @@ function Invoke-GlazeMonitorProfileRefresh {
 }
 
 Export-ModuleMember -Function @(
+  "Get-SurfaceZebarStatus",
   "Get-ZebarManagedBar",
   "Get-ZebarDesktopBar",
   "Get-GlazeWorkspaceMonitorMovePlan",

@@ -70,6 +70,8 @@ Describe "GlazeWM managed configuration" {
     $watcher = Get-Content -LiteralPath $watcherPath -Raw
 
     $watcher | Should -Match 'Local\\DotfilesGlazeSurfaceDisplayWatcher'
+    $watcher | Should -Match 'Invoke-SurfaceZebarCheck'
+    $watcher | Should -Match 'DotfilesSurfaceZebar'
     $watcher | Should -Match 'WaitOne\(0\)'
     $watcher | Should -Match '\$retryAttemptsRemaining = 3'
     $watcher | Should -Match '\[Diagnostics\.Stopwatch\]::StartNew\(\)'
@@ -472,6 +474,8 @@ Describe "GlazeWM managed configuration" {
     $script | Should -Match (
       'Get-ZebarManagedBar -WidgetName \$WidgetName'
     )
+    $script | Should -Match 'Wait-SurfaceZebar -TimeoutSeconds'
+    $script | Should -Match 'DotfilesSurfaceZebar'
     $script | Should -Match 'managedZebarWidgetName'
     $script | Should -Match 'Zebar did not start within'
   }

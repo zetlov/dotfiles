@@ -353,6 +353,88 @@ function Ensure-GlazeSurfaceWorkspaces {
   return $current
 }
 
+$script:SurfaceClock = [Diagnostics.Stopwatch]::StartNew()
+$script:NextSurfaceLaunch = 0
+
+function Get-SurfaceZebarTime {
+  return $script:SurfaceClock.ElapsedMilliseconds
+}
+
+function Test-SurfaceZebarPack {
+  param([string]$DeviceName)
+
+  $root = Join-Path $env:USERPROFILE ".glzr\zebar\zetshell"
+  $pack = Get-Content -LiteralPath (Join-Path $root "zpack.json") -Raw | ConvertFrom-Json
+  $widget = $pack.widgets[0]
+  $preset = $widget.presets[0]
+  return (
+    $pack.name -eq "zetshell" -and
+    (@($pack.widgets.name) -join ",") -in @(
+      "surface-bar,agents,system,controls,notifications",
+      "surface-bar,agents,system,controls,notifications,today"
+    ) -and
+    $widget.htmlPath -match '^\./dist/surface-[a-f0-9]{16}\.html$' -and
+    (Test-Path -LiteralPath (Join-Path $root $widget.htmlPath) -PathType Leaf) -and
+    $preset.name -eq "internal-monitor" -and
+    $preset.monitorSelection.type -eq "name" -and
+    $preset.monitorSelection.match -eq $DeviceName -and
+    $preset.dockToEdge.enabled -and $preset.dockToEdge.edge -eq "top" -and
+    $preset.height -eq "42px"
+  )
+}
+
+function Get-SurfaceZebarSample {
+  param([object]$Display)
+
+  Import-Module (Join-Path $PSScriptRoot "GlazeWMMonitorSync.psm1") -DisableNameChecking
+  return Get-SurfaceZebarStatus -Display $Display
+}
+
+function Invoke-SurfaceZebarCheck {
+  param([switch]$Startup)
+
+  $display = Get-SurfaceInternalDisplay -Displays @(Get-SurfaceActiveDisplays)
+  if (-not (Test-SurfaceZebarPack -DeviceName $display.DeviceName)) { return "PackMismatch" }
+
+  $status = Get-SurfaceZebarSample $display
+  $now = Get-SurfaceZebarTime
+  if ($status -ne "Missing" -or $now -lt $script:NextSurfaceLaunch) { return $status }
+
+  # Recheck after reading the listener. GlazeWM may have opened the preset at login.
+  $status = Get-SurfaceZebarSample $display
+  if ($status -ne "Missing") { return $status }
+  $delay = if ($Startup) { 5000 } else { 30000 }
+  $script:NextSurfaceLaunch = $now + $delay
+  Start-Process -FilePath (Join-Path $env:ProgramFiles "glzr.io\Zebar\zebar.exe") -ArgumentList @(
+    "start-widget-preset", "--pack", "zetshell",
+    "--widget-name", "surface-bar", "--preset", "internal-monitor"
+  ) -WindowStyle Hidden -ErrorAction Stop | Out-Null
+  return "Starting"
+}
+
+function Wait-SurfaceZebar {
+  param([ValidateRange(1, 120)][int]$TimeoutSeconds = 30)
+
+  $deadline = (Get-SurfaceZebarTime) + $TimeoutSeconds * 1000
+  $previous = ""
+  $since = 0
+  do {
+    Start-Sleep -Milliseconds 500
+    try {
+      $status = Invoke-SurfaceZebarCheck -Startup
+    } catch {
+      $status = "Check failed: $($_.Exception.Message)"
+    }
+    $now = Get-SurfaceZebarTime
+    if ($status -ne $previous) {
+      $previous = $status
+      $since = $now
+    }
+    if ($status -like "Ready:*" -and $now - $since -ge 2000) { return }
+  } while ($now -lt $deadline)
+  throw "Surface Zebar did not stabilize within $TimeoutSeconds seconds. Last check: $status"
+}
+
 function Repair-SurfaceZebarAppBar {
   param([Parameter(Mandatory = $true)][object]$InternalDisplay)
 
@@ -477,6 +559,8 @@ Export-ModuleMember -Function @(
   "Get-GlazeSurfaceWorkspaceBindingPlan",
   "Invoke-GlazeSurfaceWorkspaceSync",
   "Repair-SurfaceZebarAppBar",
+  "Invoke-SurfaceZebarCheck",
+  "Wait-SurfaceZebar",
   "New-SurfaceDisplayDebounceState",
   "Update-SurfaceDisplayDebounceState",
   "Test-SurfaceDisplayDebounceReady"

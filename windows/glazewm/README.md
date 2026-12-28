@@ -42,6 +42,21 @@ portrait rotation does not change workspace ownership. It updates GlazeWM
 bindings without restarting GlazeWM or Zebar, then refreshes the existing
 Surface bar's AppBar reservation against the internal-panel rectangle.
 
+During installation, the Surface bar must keep the same responding window
+for two seconds. The installer checks port 6124 ownership, visibility,
+DPI-adjusted bounds and the internal panel's work area. If the bar disappears,
+it can retry the preset every five seconds within the startup timeout
+(default 30 seconds). A timeout reports the last check.
+
+The Surface watcher checks the bar every ten seconds outside display changes
+and installation. It repairs lost reservations in place. When the process is
+gone or only the single-instance window remains, it can reopen
+`surface-bar` / `internal-monitor` at most once every 30 seconds. This also
+applies after manually quitting Zebar. The watchdog leaves workspaces alone
+and skips conflicting listeners, unknown runtimes and mismatched display
+bindings. If Windows changes the internal GDI device name, reinstall the
+Surface profile to bind the preset to the new name.
+
 Add `--with-monitor-profiles` only on a machine with a managed three- or four-display
 topology. Zebar hides its monitor-profile selector when that component is not
 installed. Use `--without-glazewm` when the WSL bootstrap should omit both

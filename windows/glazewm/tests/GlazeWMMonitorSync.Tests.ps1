@@ -1252,3 +1252,76 @@ if ($Arguments -join " " -eq "command wm-reload-config") {
     }
   }
 }
+
+Import-Module (Join-Path $PSScriptRoot "..\GlazeWMMonitorSync.psm1") -DisableNameChecking
+Describe "Surface Zebar health" {
+  InModuleScope GlazeWMMonitorSync {
+    BeforeEach {
+      $script:display = [pscustomobject]@{ DeviceName = "\\.\DISPLAY2"; X = -1500; Y = 20; Width = 1500 }
+      $script:runtime = [pscustomobject]@{
+        Id = 700; Responding = $true; MainWindowHandle = [IntPtr]42
+        Path = Join-Path $env:ProgramFiles "glzr.io\Zebar\zebar.exe"
+        MainWindowTitle = "Zebar - zetshell / surface-bar"
+      }
+      Mock Get-Process { $script:runtime }
+      Mock Get-ZebarListener { [pscustomobject]@{ OwningProcess = 700 } }
+      Mock Get-ZebarWindowBounds {
+        [pscustomobject]@{ Left = -1500; Top = 20; Right = 0; Bottom = 83 }
+      }
+      Mock Get-ZebarWindowDpi { 144 }
+      Mock Get-ZebarWorkTop { 83 }
+      Mock Invoke-ZebarAppBarNativeMessage { throw "Unexpected AppBar change" }
+    }
+
+    It "requires a visible, aligned window with a matching work area" {
+      Get-SurfaceZebarStatus $display | Should -Be "Ready:700:42"
+      Mock Get-ZebarWorkTop { $null }
+      Get-SurfaceZebarStatus $display | Should -Not -BeLike "Ready:*"
+      $runtime.MainWindowHandle = [IntPtr]::Zero
+      Get-SurfaceZebarStatus $display | Should -Not -BeLike "Ready:*"
+    }
+
+    It "repairs a lost reservation and verifies it again" {
+      Mock Get-ZebarWorkTop { 20 }
+      Mock Invoke-ZebarAppBarPositionRefresh {}
+      Mock Set-ZebarAppBarRegistration { $false }
+      Get-SurfaceZebarStatus $display | Should -Not -BeLike "Ready:*"
+      Should -Invoke Invoke-ZebarAppBarPositionRefresh -Times 1 -Exactly
+    }
+
+    It "uses the fresh work area after a successful reservation repair" {
+      $script:workTop = 20
+      Mock Get-ZebarWorkTop { $script:workTop }
+      Mock Invoke-ZebarAppBarPositionRefresh { $script:workTop = 83 }
+      Mock Set-ZebarAppBarRegistration { throw "Already restored" }
+      Get-SurfaceZebarStatus $display | Should -Be "Ready:700:42"
+      Should -Invoke Invoke-ZebarAppBarPositionRefresh -Times 1 -Exactly
+    }
+
+    It "rejects a bar on a different monitor before changing its reservation" {
+      $display.X = 0
+      { Get-SurfaceZebarStatus $display } | Should -Throw "*not aligned*"
+      Should -Invoke Invoke-ZebarAppBarNativeMessage -Times 0
+    }
+
+    It "does not approve a foreign listener or reopen an existing bar" {
+      Mock Get-ZebarListener { [pscustomobject]@{ OwningProcess = 999 } }
+      Get-SurfaceZebarStatus $display | Should -Be "PortConflict"
+      Mock Get-Process {}
+      Get-SurfaceZebarStatus $display | Should -Be "PortConflict"
+    }
+
+    It "distinguishes lost widgets from startup and unknown runtimes" {
+      $runtime.MainWindowTitle = "com.glzr.zebar-siw"
+      Mock Find-ZebarBarHandle { [IntPtr]::Zero }
+      Get-SurfaceZebarStatus $display | Should -Be "Missing"
+      Mock Find-ZebarBarHandle { [IntPtr]42 }
+      Get-SurfaceZebarStatus $display | Should -Not -Be "Missing"
+      $runtime.Path = "C:\other\zebar.exe"
+      Get-SurfaceZebarStatus $display | Should -Not -Be "Missing"
+      Mock Get-Process {}
+      Mock Get-ZebarListener {}
+      Get-SurfaceZebarStatus $display | Should -Be "Missing"
+    }
+  }
+}
