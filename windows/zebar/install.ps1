@@ -88,8 +88,8 @@ try {
 } catch {
   throw "Cannot parse Zebar widget pack: $sourcePack"
 }
-$desktopPanels = @("agents", "system", "controls", "notifications")
-$expectedWidgets = @("bar", "surface-bar") + $desktopPanels
+$panelNames = @("agents", "system", "controls", "notifications")
+$expectedWidgets = @("bar", "surface-bar") + $panelNames
 if ($pack.name -ne "zetshell" -or (Compare-Object $expectedWidgets @($pack.widgets.name))) {
   throw "Unexpected Zebar widget pack identity."
 }
@@ -107,15 +107,40 @@ $selectedWidget = $selectedWidgets[0]
 if ($DeviceProfile -eq "surface") {
   $selectedWidget.presets[0].monitorSelection.match = $InternalMonitorName
 }
-if ($DeviceProfile -eq "desktop") {
-  $panels = foreach ($name in $desktopPanels) {
-    $panel = @($pack.widgets | Where-Object name -eq $name)
-    if ($panel.Count -ne 1 -or -not (Test-Path (Join-Path $sourceDist "$name.html"))) {
-      throw "The desktop $name panel is missing."
-    }
-    $panel[0]
+$panels = foreach ($name in $panelNames) {
+  $pack.widgets | Where-Object name -eq $name
+}
+$selectedWidgets = @($selectedWidget) + $panels
+
+# WebView can reuse cached entry pages after a restart. Keep the original
+# build intact and give each deployed page a URL derived from its contents.
+$entryPages = @{}
+$utf8 = [Text.UTF8Encoding]::new($false)
+foreach ($widget in $selectedWidgets) {
+  $stem = switch ($widget.name) {
+    "bar" { "index" }
+    "surface-bar" { "surface" }
+    default { $widget.name }
   }
-  $selectedWidgets = @($selectedWidget) + $panels
+  if ($widget.htmlPath -cne "./dist/$stem.html") {
+    throw "Unexpected entry page for $($widget.name)."
+  }
+  $html = [IO.File]::ReadAllText((Join-Path $sourceDist "$stem.html"), $utf8)
+  if ($widget.name -eq "surface-bar") {
+    if (-not $html.Contains("</head>")) { throw "Invalid Surface entry page." }
+    $meta = '<meta name="surface-monitor" content="' + $InternalMonitorName + '">'
+    $html = $html.Replace("</head>", "$meta</head>")
+  }
+  $bytes = $utf8.GetBytes($html)
+  $sha = [Security.Cryptography.SHA256]::Create()
+  try {
+    $hash = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace("-", "")
+  } finally {
+    $sha.Dispose()
+  }
+  $fileName = "$stem-$($hash.Substring(0, 16)).html"
+  $entryPages["dist\$fileName"] = @{ Bytes = $bytes; Hash = $hash }
+  $widget.htmlPath = "./dist/$fileName"
 }
 $effectivePack = [ordered]@{
   name = $pack.name
@@ -132,7 +157,8 @@ function Test-ZebarPackMatches {
   param(
     [Parameter(Mandatory = $true)][string]$SourceRoot,
     [Parameter(Mandatory = $true)][string]$DestinationRoot,
-    [Parameter(Mandatory = $true)][string]$ExpectedPackJson
+    [Parameter(Mandatory = $true)][string]$ExpectedPackJson,
+    [Parameter(Mandatory = $true)][hashtable]$EntryPages
   )
 
   if (-not (Test-Path -LiteralPath $DestinationRoot -PathType Container)) {
@@ -181,13 +207,16 @@ function Test-ZebarPackMatches {
   $destinationRelative = @($destinationFiles | ForEach-Object {
     $_.FullName.Substring($DestinationRoot.Length).TrimStart('\', '/')
   } | Sort-Object)
-  if (($sourceRelative -join "`n") -ne ($destinationRelative -join "`n")) {
+  $expectedRelative = @(($sourceRelative + $EntryPages.Keys) | Sort-Object)
+  if (($expectedRelative -join "`n") -ne ($destinationRelative -join "`n")) {
     return $false
   }
-  foreach ($relativePath in $sourceRelative) {
-    $sourceHash = (Get-FileHash `
-      -LiteralPath (Join-Path $SourceRoot $relativePath) `
-      -Algorithm SHA256).Hash
+  foreach ($relativePath in $expectedRelative) {
+    $sourceHash = if ($EntryPages.ContainsKey($relativePath)) {
+      $EntryPages[$relativePath].Hash
+    } else {
+      (Get-FileHash -LiteralPath (Join-Path $SourceRoot $relativePath) -Algorithm SHA256).Hash
+    }
     $destinationHash = (Get-FileHash `
       -LiteralPath (Join-Path $DestinationRoot $relativePath) `
       -Algorithm SHA256).Hash
@@ -201,7 +230,8 @@ function Test-ZebarPackMatches {
 if (Test-ZebarPackMatches `
   -SourceRoot $PSScriptRoot `
   -DestinationRoot $DestinationRoot `
-  -ExpectedPackJson $effectivePackJson
+  -ExpectedPackJson $effectivePackJson `
+  -EntryPages $entryPages
 ) {
   if ($DeviceProfile -eq "desktop") {
     Remove-ZebarStarterStartupConfig -SettingsPath $settingsPath | Out-Null
@@ -266,6 +296,12 @@ try {
     [Text.UTF8Encoding]::new($false)
   )
   Copy-Item -LiteralPath $sourceDist -Destination $stagingRoot -Recurse
+  foreach ($relativePath in $entryPages.Keys) {
+    [IO.File]::WriteAllBytes(
+      (Join-Path $stagingRoot $relativePath),
+      $entryPages[$relativePath].Bytes
+    )
+  }
   if ($hadExisting) {
     Move-Item -LiteralPath $DestinationRoot -Destination $backupRoot
   }

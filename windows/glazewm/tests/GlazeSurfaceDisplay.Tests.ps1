@@ -117,6 +117,28 @@ Describe "GlazeWM Surface display synchronization" {
       -QuietPeriodMilliseconds 1500) | Should -BeTrue
   }
 
+  It "decodes UTF-8 CLI responses and restores the caller encoding" {
+    InModuleScope GlazeSurfaceDisplay {
+      $previous = [Console]::OutputEncoding
+      try {
+        [Console]::OutputEncoding = [Text.Encoding]::ASCII
+        $command = @'
+$json = @{ success = $true; title = [string][char]0x65e5 } | ConvertTo-Json -Compress
+$bytes = [Text.Encoding]::UTF8.GetBytes($json)
+[Console]::OpenStandardOutput().Write($bytes, 0, $bytes.Length)
+'@
+        $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
+        $result = Invoke-GlazeSurfaceCli -GlazeWMPath "powershell.exe" -Arguments @(
+          "-NoProfile", "-NonInteractive", "-EncodedCommand", $encoded
+        )
+        $result.title | Should -Be ([string][char]0x65e5)
+        [Console]::OutputEncoding.CodePage | Should -Be 20127
+      } finally {
+        [Console]::OutputEncoding = $previous
+      }
+    }
+  }
+
   It "retries AppBar repair when the Surface bar is not responding" {
     InModuleScope GlazeSurfaceDisplay {
       Mock Get-Process {

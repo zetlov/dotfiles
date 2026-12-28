@@ -9,7 +9,7 @@ import './agent-bar.css';
 const tools = ['codex', 'claude'] as const;
 const names = { codex: 'Codex', claude: 'Claude' };
 
-export function createAgentBar(wm: () => GlazeWmOutput | null | undefined) {
+export function createAgentBar(wm: () => GlazeWmOutput | null | undefined, profile: 'desktop' | 'surface') {
   const [rows, setRows] = createSignal<Row[]>([]);
   const [preview, setPreview] = createSignal<string>();
   const [notice, setNotice] = createSignal<Row>();
@@ -120,7 +120,7 @@ export function createAgentBar(wm: () => GlazeWmOutput | null | undefined) {
   async function connect() {
     retry = undefined;
     try {
-      const child = await shellSpawn(bridgeProgram, bridgeArgs);
+      const child = await shellSpawn(bridgeProgram, bridgeArgs(profile));
       if (disposed) return;
       process = child;
       lastUpdate = Date.now();

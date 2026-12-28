@@ -476,3 +476,37 @@ button.stat-card:hover {
 @media (max-width: 720px) {
   .desktop .volume-card { min-width: 54px; padding-inline: 4px; }
 }
+
+.surface .battery-card {
+  gap: 4px;
+  padding-inline: 5px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 1440px) {
+  .surface .stat-card { gap: 5px; padding-inline: 4px; }
+  .surface .metric { gap: 3px; }
+  .surface .network-card,
+  .surface .ime-card,
+  .surface .volume-card { min-width: auto; padding-inline: 5px; }
+}
+
+@media (max-width: 1149px) {
+  .surface .stat-card { display: flex; }
+  .surface .network-card,
+  .surface .volume-card span,
+  .surface .clock-date,
+  .surface .clock-divider { display: none; }
+  .surface > :is(.left-cluster, .right-cluster) { max-width: calc(50% - 102px); }
+  .surface .workspaces { overflow-x: auto; scrollbar-width: none; }
+  .surface .workspace-button { flex: none; }
+}
+
+@media (max-width: 930px) {
+  .surface .metric-separator,
+  .surface .metric:not(:first-child),
+  .surface .volume-card { display: none; }
+  .surface .cluster { padding-inline: 5px; }
+  .surface .media-card { display: none; }
+  .surface > :is(.left-cluster, .right-cluster) { max-width: calc(50% - 50px); }
+}

@@ -33,7 +33,7 @@ test('startGpuMonitor uses the pinned command and stops its process', async () =
     onStdout: callback => { stdout = callback; },
   };
   const calls: Array<{ program: string; args: readonly string[] }> = [];
-  const values: Array<{ usage: number; temperature: number } | null> = [];
+  const values: Array<{ usage: number; temperature: number | null } | null> = [];
 
   const stop = startGpuMonitor(values.push.bind(values), async (program, args) => {
     calls.push({ program, args });
@@ -54,7 +54,7 @@ test('startGpuMonitor clears stale usage when the process exits', async () => {
     exitCode: number | null;
     signal: number | null;
   }) => void) | undefined;
-  const values: Array<{ usage: number; temperature: number } | null> = [];
+  const values: Array<{ usage: number; temperature: number | null } | null> = [];
   startGpuMonitor(values.push.bind(values), async () => ({
     kill: () => undefined,
     onExit: callback => { exit = callback; },
@@ -68,7 +68,7 @@ test('startGpuMonitor clears stale usage when the process exits', async () => {
 });
 
 test('startGpuMonitor reports unavailable when spawning fails', async () => {
-  const values: Array<{ usage: number; temperature: number } | null> = [];
+  const values: Array<{ usage: number; temperature: number | null } | null> = [];
   startGpuMonitor(values.push.bind(values), async () => {
     throw new Error('unavailable');
   });
@@ -104,4 +104,30 @@ test('GPU telemetry separates unsupported power from the enforced limit', () => 
   assert.equal(parseGpuMetrics('20, 48, 4000, 8100, 43.52, 115')?.watts, 43.52);
   assert.equal(parseGpuMetrics('20, 48, -1, 8100, , 115')?.usedMiB, null);
   assert.equal(parseGpuMetrics('20, 48, 4000, 8100, , 115')?.watts, null);
+});
+
+test('Surface samples expose usage without inventing a temperature', () => {
+  assert.deepEqual(parseGpuMetrics('engine:38'), { usage: 38, temperature: null });
+  for (const sample of ['engine:', 'engine:-1', 'engine:101', 'engine:NaN', '38']) {
+    assert.equal(parseGpuMetrics(sample), null);
+  }
+});
+
+test('Surface monitor clears stale usage and resumes after counter loss', async () => {
+  const values: unknown[] = [];
+  let send = (_line: string) => {};
+  const stop = startGpuMonitor(value => values.push(value), async (program, args) => {
+    assert.ok(program.endsWith('powershell.exe'));
+    assert.ok(args.at(-1)?.endsWith('Watch-GpuUsage.ps1"'));
+    return {
+      kill() {}, onExit() {}, onStderr() {},
+      onStdout(callback) { send = callback; },
+    };
+  }, 'surface');
+  await Promise.resolve();
+  send('engine:9');
+  send('engine:unavailable');
+  send('engine:16');
+  stop();
+  assert.deepEqual(values, [{ usage: 9, temperature: null }, null, { usage: 16, temperature: null }]);
 });

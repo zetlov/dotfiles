@@ -641,6 +641,21 @@ if ($Arguments -join " " -eq "command wm-reload-config") {
     }
   }
 
+  It "accepts the Surface bar at 125 percent scale in a DPI-aware host" {
+    InModuleScope GlazeWMMonitorSync {
+      Mock Get-ZebarWindowDpi { 120 }
+      Mock Get-ZebarWindowBounds {
+        [pscustomobject]@{ Left = 0; Top = 0; Right = 2196; Bottom = 52 }
+      }
+      Mock Invoke-ZebarAppBarNativeMessage { param($Message, $Data) return $Data }
+      Invoke-ZebarAppBarPositionRefresh -ExpectedReservedTop 42 `
+        -Bar ([pscustomobject]@{ MainWindowHandle = [IntPtr]12345 }) `
+        -ExpectedMonitorBounds ([pscustomobject]@{ X = 0; Y = 0; Width = 2196 }) | Out-Null
+      Should -Invoke Invoke-ZebarAppBarNativeMessage -Exactly -Times 2 `
+        -ParameterFilter { $Data.Bounds.Bottom -eq 52 }
+    }
+  }
+
   It "refreshes an AppBar against an explicit non-primary monitor rectangle" {
     InModuleScope GlazeWMMonitorSync {
       $global:GlazeTestAppBarMessages = [Collections.Generic.List[string]]::new()
@@ -739,6 +754,26 @@ if ($Arguments -join " " -eq "command wm-reload-config") {
       $bar.MainWindowHandle | Should -Be ([IntPtr]888)
       $bar.Id | Should -Be 432
       $runtime.MainWindowHandle | Should -Be ([IntPtr]777)
+    }
+  }
+
+  It "finds the Surface bar behind its panel without accepting a desktop bar" {
+    InModuleScope GlazeWMMonitorSync {
+      $runtime = [pscustomobject]@{
+        Id = 433
+        Responding = $true
+        MainWindowTitle = "Zebar - zetshell / controls"
+        MainWindowHandle = [IntPtr]777
+      }
+      Mock Find-ZebarBarHandle { [IntPtr]889 } -ParameterFilter {
+        $ProcessId -eq 433 -and $WidgetName -eq "surface-bar"
+      }
+      $bar = Get-ZebarManagedBar -Processes @($runtime) -WidgetName "surface-bar"
+      $bar.MainWindowHandle | Should -Be ([IntPtr]889)
+      $bar.Id | Should -Be 433
+      $runtime.MainWindowTitle = "Zebar - zetshell / bar"
+      Get-ZebarManagedBar -Processes @($runtime) -WidgetName "surface-bar" |
+        Should -BeNullOrEmpty
     }
   }
 

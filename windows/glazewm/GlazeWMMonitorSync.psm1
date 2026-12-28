@@ -759,6 +759,9 @@ public static class ZebarAppBarInterop {
   [return: MarshalAs(UnmanagedType.Bool)]
   public static extern bool GetWindowRect(IntPtr window, out Rect bounds);
 
+  [DllImport("user32.dll")]
+  public static extern uint GetDpiForWindow(IntPtr window);
+
   [DllImport("user32.dll", SetLastError = true)]
   [return: MarshalAs(UnmanagedType.Bool)]
   public static extern bool SystemParametersInfo(
@@ -854,6 +857,11 @@ function Invoke-ZebarAppBarNativeMessage {
   return $mutableData
 }
 
+function Get-ZebarWindowDpi {
+  param([IntPtr]$WindowHandle)
+  return [ZebarAppBarInterop]::GetDpiForWindow($WindowHandle)
+}
+
 function Invoke-ZebarAppBarPositionRefresh {
   [CmdletBinding()]
   param(
@@ -879,9 +887,18 @@ function Invoke-ZebarAppBarPositionRefresh {
   $expectedBounds.Left = $monitorBounds.X
   $expectedBounds.Top = $monitorBounds.Y
   $expectedBounds.Right = $monitorBounds.X + $monitorBounds.Width
-  $expectedBounds.Bottom = $monitorBounds.Y + $ExpectedReservedTop
   $windowBounds = Get-ZebarWindowBounds `
     -WindowHandle $Bar.MainWindowHandle
+  # The Surface watcher sees logical pixels, while PowerShell 7 can see device pixels.
+  $height = $windowBounds.Bottom - $windowBounds.Top
+  if ($null -ne $ExpectedMonitorBounds -and $height -ne $ExpectedReservedTop) {
+    $dpi = Get-ZebarWindowDpi -WindowHandle $Bar.MainWindowHandle
+    $scaled = $ExpectedReservedTop * $dpi / 96.0
+    if ($dpi -gt 0 -and $height -in @([Math]::Floor($scaled), [Math]::Ceiling($scaled))) {
+      $ExpectedReservedTop = $height
+    }
+  }
+  $expectedBounds.Bottom = $monitorBounds.Y + $ExpectedReservedTop
   if (-not (Test-ZebarAppBarBoundsEqual `
     -First $windowBounds `
     -Second $expectedBounds
@@ -973,10 +990,13 @@ function Restore-ZebarPrimaryReservation {
 $script:NextZebarRecovery = [datetime]::MinValue
 
 function Find-ZebarBarHandle {
-  param([int]$ProcessId)
+  param(
+    [int]$ProcessId,
+    [ValidateSet("bar", "surface-bar")][string]$WidgetName = "bar"
+  )
 
   Initialize-ZebarAppBarInterop
-  $handle = [ZebarAppBarInterop]::FindWindow([IntPtr]::Zero, "Zebar - zetshell / bar")
+  $handle = [ZebarAppBarInterop]::FindWindow([IntPtr]::Zero, "Zebar - zetshell / $WidgetName")
   [uint32]$owner = 0
   if ($handle -ne [IntPtr]::Zero) {
     [void][ZebarAppBarInterop]::GetWindowThreadProcessId($handle, [ref]$owner)
@@ -988,16 +1008,25 @@ function Find-ZebarBarHandle {
 function Get-ZebarDesktopBar {
   param([object[]]$Processes)
 
+  return Get-ZebarManagedBar -Processes $Processes -WidgetName "bar"
+}
+
+function Get-ZebarManagedBar {
+  param(
+    [object[]]$Processes,
+    [Parameter(Mandatory = $true)][ValidateSet("bar", "surface-bar")][string]$WidgetName
+  )
+
   foreach ($runtime in $Processes) {
     if (-not $runtime.Responding) { continue }
-    if ($runtime.MainWindowTitle -eq "Zebar - zetshell / bar") { return $runtime }
+    if ($runtime.MainWindowTitle -eq "Zebar - zetshell / $WidgetName") { return $runtime }
     if ($runtime.MainWindowTitle -notin @(
       "Zebar - zetshell / agents", "Zebar - zetshell / system", "Zebar - zetshell / controls",
       "Zebar - zetshell / notifications"
     )) { continue }
 
     # A topmost panel can replace the bar as Process.MainWindowHandle.
-    $handle = Find-ZebarBarHandle -ProcessId $runtime.Id
+    $handle = Find-ZebarBarHandle -ProcessId $runtime.Id -WidgetName $WidgetName
     if ($handle -ne [IntPtr]::Zero) {
       return [pscustomobject]@{
         Id = $runtime.Id
@@ -1316,6 +1345,7 @@ function Invoke-GlazeMonitorProfileRefresh {
 }
 
 Export-ModuleMember -Function @(
+  "Get-ZebarManagedBar",
   "Get-ZebarDesktopBar",
   "Get-GlazeWorkspaceMonitorMovePlan",
   "Get-GlazeWorkspaceBindingPlan",

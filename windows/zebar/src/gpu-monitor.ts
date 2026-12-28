@@ -27,13 +27,18 @@ export interface GpuMetrics {
   readonly totalMiB?: number | null;
   readonly watts?: number | null;
   readonly limit?: number | null;
-  readonly temperature: number;
+  readonly temperature: number | null;
   readonly usage: number;
 }
 
 export function parseGpuMetrics(line: string): GpuMetrics | null {
   const normalized = line.trim();
   if (!normalized) return null;
+  const engine = /^engine:(\d{1,3})$/.exec(normalized);
+  if (engine) {
+    const usage = Number(engine[1]);
+    return usage <= 100 ? { usage, temperature: null } : null;
+  }
 
   const fields = normalized.split(',').map(field => field.trim());
   if (![2, 6].includes(fields.length) || fields.slice(0, 2).some(field => field.length === 0)) return null;
@@ -62,11 +67,19 @@ export function parseGpuMetrics(line: string): GpuMetrics | null {
 export function startGpuMonitor(
   onMetrics: (metrics: GpuMetrics | null) => void,
   spawn: SpawnGpuProcess,
+  profile: 'desktop' | 'surface' = 'desktop',
 ): () => void {
   let stopped = false;
   let process: GpuShellProcess | undefined;
 
-  void spawn(NVIDIA_SMI_PROGRAM, NVIDIA_SMI_ARGS)
+  const sampling = profile === 'surface'
+    ? spawn('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', [
+        '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
+        '& "$env:USERPROFILE\\.glzr\\zebar\\zetshell\\dist\\Watch-GpuUsage.ps1"',
+      ])
+    : spawn(NVIDIA_SMI_PROGRAM, NVIDIA_SMI_ARGS);
+
+  void sampling
     .then(startedProcess => {
       if (stopped) {
         startedProcess.kill();
@@ -76,7 +89,9 @@ export function startGpuMonitor(
       process = startedProcess;
       startedProcess.onStdout(line => {
         const metrics = parseGpuMetrics(line);
-        if (!stopped && metrics !== null) onMetrics(metrics);
+        if (!stopped && (metrics !== null || line.trim() === 'engine:unavailable')) {
+          onMetrics(metrics);
+        }
       });
       startedProcess.onExit(() => {
         if (process === startedProcess) process = undefined;

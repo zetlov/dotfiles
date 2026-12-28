@@ -112,7 +112,7 @@ function Panel() {
           <Metric name="GPU" icon={<Gpu size={17} />} usage={gpu()?.usage} history={sample().gpuHistory}>
             <Show when={gpu()} fallback={<span>GPU unavailable</span>}>
               <span>VRAM {gpu()?.usedMiB ?? '—'} / {gpu()?.totalMiB ?? '—'} MiB</span>
-              <span>{gpu()?.temperature}°C</span>
+              <Show when={gpu()?.temperature != null}><span>{gpu()?.temperature}°C</span></Show>
               <span>Draw {gpu()?.watts?.toFixed(1) ?? '—'} W</span>
               <span>Limit {gpu()?.limit ?? '—'} W</span>
             </Show>

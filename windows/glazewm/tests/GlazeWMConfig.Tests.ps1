@@ -470,7 +470,7 @@ Describe "GlazeWM managed configuration" {
 
     $script | Should -Match '\$ZebarStartupTimeoutSeconds = 30'
     $script | Should -Match (
-      'MainWindowTitle -eq "Zebar - zetshell / \$WidgetName"'
+      'Get-ZebarManagedBar -WidgetName \$WidgetName'
     )
     $script | Should -Match 'managedZebarWidgetName'
     $script | Should -Match 'Zebar did not start within'

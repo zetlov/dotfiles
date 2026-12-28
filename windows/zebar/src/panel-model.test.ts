@@ -35,3 +35,10 @@ test('panel rejects untrusted data and duplicate row keys', () => {
   assert.equal(parsePanelRows([row, row]), null);
   assert.equal(parsePanelRows([{...row, id: 'not-a-target'}]), null);
 });
+
+test('popups follow the internal panel even when an external display is primary', () => {
+  const display = String.raw`\\.\DISPLAY2`;
+  assert.deepEqual(panelPlacement(40, 960, 1440, 3, display).monitorSelection,
+    { type: 'name', match: display });
+  assert.deepEqual(panelPlacement(40, 960, 1440, 3).monitorSelection, { type: 'primary' });
+});

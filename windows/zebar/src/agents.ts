@@ -1,6 +1,6 @@
 export const bridgeProgram = 'C:\\Windows\\System32\\wsl.exe';
-export const bridgeArgs = [
-  '-d', 'archlinux', '--cd', '~', '--exec', '/usr/bin/python3', '-I',
+export const bridgeArgs = (profile: 'desktop' | 'surface') => [
+  '-d', profile === 'surface' ? 'alarm' : 'archlinux', '--cd', '~', '--exec', '/usr/bin/python3', '-I',
   'dotfiles/windows/zebar/agents.py',
 ];
 

@@ -73,6 +73,14 @@
           {
             "program": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
             "argsRegex": "^-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command & \"\\$env:USERPROFILE\\\\\\.glzr\\\\zebar\\\\zetshell\\\\dist\\\\Watch-ImeStatus\\.ps1\"$"
+          },
+          {
+            "program": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+            "argsRegex": "^-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command & \"\\$env:USERPROFILE\\\\\\.glzr\\\\zebar\\\\zetshell\\\\dist\\\\Watch-GpuUsage\\.ps1\"$"
+          },
+          {
+            "program": "C:\\Windows\\System32\\wsl.exe",
+            "argsRegex": "^-d alarm --cd ~ --exec /usr/bin/python3 -I dotfiles/windows/zebar/agents\\.py$"
           }
         ]
       },

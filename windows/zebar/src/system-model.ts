@@ -52,7 +52,8 @@ export function isTelemetry(data: unknown): data is Telemetry {
   const t = data as Telemetry;
   const valid = (n: unknown) => n === null || (typeof n === 'number' && Number.isFinite(n) && n >= 0);
   return [t.cpu, t.ram, t.used, t.total, t.cores, t.threads].every(valid) &&
-    (t.gpu === null || (!!t.gpu && Number.isFinite(t.gpu.usage) && Number.isFinite(t.gpu.temperature)
+    (t.gpu === null || (!!t.gpu && Number.isFinite(t.gpu.usage)
+      && t.gpu.usage >= 0 && t.gpu.usage <= 100 && valid(t.gpu.temperature)
       && [t.gpu.usedMiB, t.gpu.totalMiB, t.gpu.watts, t.gpu.limit].every(n => n === undefined || valid(n)))) &&
     [t.cpuHistory, t.gpuHistory, t.ramHistory].every(values => Array.isArray(values) &&
       values.length <= 30 && values.every(n => Number.isFinite(n) && n >= 0 && n <= 100));

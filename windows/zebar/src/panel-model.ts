@@ -15,7 +15,7 @@ export function groupsFor(rows: readonly Row[], filter: Filter) {
   });
 }
 
-export function panelPlacement(x: number, width: number, height: number, count: number) {
+export function panelPlacement(x: number, width: number, height: number, count: number, display?: string) {
   const size = Math.min(420, width - 16);
   const left = Math.max(8, Math.min(width - size - 8, Math.round(x - size / 2)));
   const frame = Math.min(540, height - 64, Math.max(264, 146 + count * 83));
@@ -23,7 +23,7 @@ export function panelPlacement(x: number, width: number, height: number, count: 
     anchor: 'top_left' as const,
     offsetX: `${left}px`, offsetY: '48px',
     width: `${size}px`, height: `${frame}px`,
-    monitorSelection: { type: 'primary' as const },
+    monitorSelection: display ? { type: 'name' as const, match: display } : { type: 'primary' as const },
     dockToEdge: { enabled: false, edge: null, windowMargin: '0px' },
   };
 }

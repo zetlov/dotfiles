@@ -280,8 +280,15 @@ function Invoke-GlazeSurfaceCli {
     [Parameter(Mandatory = $true)][string]$GlazeWMPath,
     [Parameter(Mandatory = $true)][string[]]$Arguments
   )
-  $raw = (& $GlazeWMPath @Arguments 2>&1 | Out-String).Trim()
-  if ($LASTEXITCODE -ne 0) { throw "GlazeWM command failed: $raw" }
+  # GlazeWM emits UTF-8 even when the console uses a legacy code page.
+  $previous = [Console]::OutputEncoding
+  try {
+    [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+    $raw = (& $GlazeWMPath @Arguments 2>&1 | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0) { throw "GlazeWM command failed (exit $LASTEXITCODE)." }
+  } finally {
+    [Console]::OutputEncoding = $previous
+  }
   $response = $raw | ConvertFrom-Json -ErrorAction Stop
   if (
     $response.PSObject.Properties.Name -notcontains "success" -or
@@ -349,21 +356,18 @@ function Ensure-GlazeSurfaceWorkspaces {
 function Repair-SurfaceZebarAppBar {
   param([Parameter(Mandatory = $true)][object]$InternalDisplay)
 
-  $bars = @(
-    Get-Process -Name "zebar" -ErrorAction SilentlyContinue |
-      Where-Object {
-        $_.MainWindowTitle -eq "Zebar - zetshell / surface-bar"
-      }
-  )
+  $monitorSyncModule = Join-Path $PSScriptRoot "GlazeWMMonitorSync.psm1"
+  Import-Module $monitorSyncModule -ErrorAction Stop -DisableNameChecking
+  $bars = @(foreach ($runtime in Get-Process -Name "zebar" -ErrorAction SilentlyContinue) {
+    if ($runtime.MainWindowTitle -eq "Zebar - zetshell / surface-bar" -and -not $runtime.Responding) {
+      throw "The managed Surface bar is not responding."
+    }
+    Get-ZebarManagedBar -Processes @($runtime) -WidgetName "surface-bar"
+  })
   if ($bars.Count -eq 0) { return $false }
   if ($bars.Count -ne 1) {
     throw "Windows reported multiple managed Surface bars."
   }
-  if (-not $bars[0].Responding) {
-    throw "The managed Surface bar is not responding."
-  }
-  $monitorSyncModule = Join-Path $PSScriptRoot "GlazeWMMonitorSync.psm1"
-  Import-Module $monitorSyncModule -Force -ErrorAction Stop
   Invoke-ZebarAppBarPositionRefresh `
     -Bar $bars[0] `
     -ExpectedReservedTop 42 `

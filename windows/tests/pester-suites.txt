@@ -24,3 +24,4 @@ windows/rollback/tests/RollbackSafety.Tests.ps1
 windows/spicetify/tests/SpicetifyInstaller.Tests.ps1
 windows/wezterm/tests/WezTermConfig.Tests.ps1
 windows/zebar/tests/ZebarConfig.Tests.ps1
+windows/zebar/tests/ZebarDeployment.Tests.ps1

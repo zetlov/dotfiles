@@ -195,16 +195,9 @@ function Wait-GlazeHelperExit {
 
 function Get-ZetshellZebarProcess {
   param([string]$WidgetName = "bar")
-  if ($WidgetName -eq "bar") {
-    Import-Module (Join-Path $PSScriptRoot "GlazeWMMonitorSync.psm1") -DisableNameChecking
-    return Get-ZebarDesktopBar -Processes @(Get-Process -Name "zebar" -ErrorAction SilentlyContinue)
-  }
-  return Get-Process -Name "zebar" -ErrorAction SilentlyContinue |
-    Where-Object {
-      $_.Responding -and
-      $_.MainWindowTitle -eq "Zebar - zetshell / $WidgetName"
-    } |
-    Select-Object -First 1
+  Import-Module (Join-Path $PSScriptRoot "GlazeWMMonitorSync.psm1") -DisableNameChecking
+  $processes = @(Get-Process -Name "zebar" -ErrorAction SilentlyContinue)
+  return Get-ZebarManagedBar -WidgetName $WidgetName -Processes $processes
 }
 
 function Start-HiddenPowerShellScript {

@@ -32,7 +32,7 @@ Describe "Zetshell Zebar configuration" {
 
     $root = Join-Path $PSScriptRoot ".."
     $packPath = Join-Path $root "zpack.json"
-    $sourcePath = Join-Path $root "src\index.tsx"
+    $sourcePath = Join-Path $root "src\bar.tsx"
     $surfaceSourcePath = Join-Path $root "src\surface.tsx"
     $surfaceHtmlPath = Join-Path $root "surface.html"
     $stylePath = Join-Path $root "src\index.css"
@@ -124,32 +124,34 @@ Describe "Zetshell Zebar configuration" {
     "${prefix}Run" | Assert-Match -Not $pattern
   }
 
-  It "defines a Surface bar bundle with only the IME reader shell privilege" {
+  It "defines a Surface bar bundle with restricted telemetry and agent commands" {
     $pack = Get-Content -LiteralPath $packPath -Raw | ConvertFrom-Json
     $widget = @($pack.widgets | Where-Object name -eq "surface-bar")[0]
     $preset = @($widget.presets)[0]
 
     $widget.htmlPath | Assert-Equal "./dist/surface.html"
     $widget.name | Assert-Equal "surface-bar"
-    @($widget.privileges.shellCommands).Count | Assert-Equal 1
+    $commands = @($widget.privileges.shellCommands)
+    $commands.Count | Assert-Equal 3
+    $gpu = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command & "$env:USERPROFILE\.glzr\zebar\zetshell\dist\Watch-GpuUsage.ps1"'
+    $gpu | Assert-Match $commands[1].argsRegex
+    "$gpu; exit" | Assert-Match -Not $commands[1].argsRegex
+    $bridge = '-d alarm --cd ~ --exec /usr/bin/python3 -I dotfiles/windows/zebar/agents.py'
+    $bridge | Assert-Match $commands[2].argsRegex
+    "$bridge extra" | Assert-Match -Not $commands[2].argsRegex
     $preset.name | Assert-Equal "internal-monitor"
     $preset.monitorSelection.type | Assert-Equal "name"
     $preset.monitorSelection.match | Assert-Equal "__INTERNAL_MONITOR_NAME__"
   }
 
-  It "initializes only lightweight Surface providers" {
-    $source = Get-Content -LiteralPath $surfaceSourcePath -Raw
-    $html = Get-Content -LiteralPath $surfaceHtmlPath -Raw
-
-    foreach ($provider in @("glazewm", "battery", "audio", "date", "network")) {
-      $source | Assert-Match "${provider}:\s*\{\s*type:\s*'${provider}'"
-    }
-    foreach ($provider in @("cpu", "gpu", "memory", "media", "systray")) {
-      $source | Assert-Match -Not "${provider}:\s*\{\s*type:\s*'${provider}'"
-    }
-    $source | Assert-Match -Not 'monitor-profiles'
-    $source | Assert-Match -Not 'gpu-monitor'
-    $html | Assert-Match 'src="/src/surface\.tsx"'
+  It "shares providers and panels while keeping the Surface battery" {
+    $source = Get-Content -LiteralPath $sourcePath -Raw
+    Get-Content -LiteralPath $surfaceSourcePath -Raw | Assert-Match "mountBar\('surface'\)"
+    $source | Assert-Match "battery:\s*\{\s*type:\s*'battery'"
+    $source | Assert-Match 'getSurfaceWorkspaces'
+    $source | Assert-Match '<ImeIndicator\s*/>'
+    $source | Assert-Match -Not 'systray|tray-card'
+    Get-Content -LiteralPath $surfaceHtmlPath -Raw | Assert-Match 'src="/src/surface\.tsx"'
   }
 
   It "uses local bundled assets and the requested providers" {
@@ -169,14 +171,6 @@ Describe "Zetshell Zebar configuration" {
     }
     $pack | Assert-Match -Not "https?://"
     $source | Assert-Match -Not "https?://"
-  }
-
-  It "replaces tray icons with the foreground IME indicator in both widgets" {
-    foreach ($path in @($sourcePath, $surfaceSourcePath)) {
-      $source = Get-Content -LiteralPath $path -Raw
-      $source | Assert-Match '<ImeIndicator\s*/>'
-      $source | Assert-Match -Not 'systray|tray-card'
-    }
   }
 
   It "allows only the packaged IME reader without extra arguments" {

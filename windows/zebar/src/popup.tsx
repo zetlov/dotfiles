@@ -31,7 +31,10 @@ export function createPopup<T>(
     if (closing) return;
     if (Date.now() - lastUpdate > 9000) return close();
     try {
-      if (!owner) owner = (await findWidget('bar'))?.label ?? '';
+      if (!owner) {
+        const bar = await findWidget('bar') ?? await findWidget('surface-bar');
+        owner = bar?.label ?? '';
+      }
       if (!owner) throw new Error('Missing bar');
       await panel.tauriWindow.emitTo(owner, events.request, panel.id);
     } catch {

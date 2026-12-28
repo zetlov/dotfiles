@@ -32,7 +32,7 @@ export const notificationEvents = {
 
 type PanelName = 'agents' | 'system' | 'controls' | 'notifications';
 
-export async function findWidget(name: PanelName | 'bar') {
+export async function findWidget(name: PanelName | 'bar' | 'surface-bar') {
   const title = `Zebar - ${currentWidget().packId} / ${name}`;
   for (const candidate of await getAllWindows()) {
     if (candidate.label.startsWith('widget-') && await candidate.title() === title) {
@@ -116,7 +116,10 @@ function makeToggle(
         return;
       }
       const bounds = button.getBoundingClientRect();
-      const placement = panelPlacement(bounds.x + bounds.width / 2, innerWidth, screen.height, count());
+      const display = document.querySelector<HTMLMetaElement>('meta[name="surface-monitor"]')?.content;
+      const placement = panelPlacement(
+        bounds.x + bounds.width / 2, innerWidth, screen.height, count(), display,
+      );
       await startWidget(name, name === 'agents' ? placement : {
         ...placement, height: `${Math.min(570, screen.height - 64)}px`,
       });
