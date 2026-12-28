@@ -1,0 +1,87 @@
+<!--
+    Name: Zetshell
+    IsDark: True
+    HasBlur: False
+-->
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="pack://application:,,,/Themes/Base.xaml" />
+    </ResourceDictionary.MergedDictionaries>
+
+    <SolidColorBrush x:Key="ShellSurface" Color="#090b10" />
+    <SolidColorBrush x:Key="ShellText" Color="#f5f7fc" />
+    <SolidColorBrush x:Key="ShellMuted" Color="#a3adbd" />
+    <SolidColorBrush x:Key="ShellAccent" Color="#85daff" />
+    <SolidColorBrush x:Key="ShellBorder" Color="#313744" />
+    <SolidColorBrush x:Key="ItemSelectedBackgroundColor" Color="#153648" />
+    <CornerRadius x:Key="ItemRadius">10</CornerRadius>
+    <Thickness x:Key="ItemMargin">8 0 8 0</Thickness>
+    <Thickness x:Key="ResultMargin">0 0 0 8</Thickness>
+
+    <Style x:Key="WindowStyle" TargetType="Window" BasedOn="{StaticResource BaseWindowStyle}" />
+    <Style x:Key="WindowBorderStyle" TargetType="Border" BasedOn="{StaticResource BaseWindowBorderStyle}">
+        <Setter Property="Background" Value="{StaticResource ShellSurface}" />
+        <Setter Property="BorderBrush" Value="{StaticResource ShellBorder}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="18" />
+    </Style>
+    <Style x:Key="QueryBoxStyle" TargetType="TextBox" BasedOn="{StaticResource BaseQueryBoxStyle}">
+        <Setter Property="Foreground" Value="{StaticResource ShellText}" />
+        <Setter Property="CaretBrush" Value="{StaticResource ShellAccent}" />
+        <Setter Property="FontSize" Value="19" />
+        <Setter Property="Height" Value="40" />
+    </Style>
+    <Style x:Key="QuerySuggestionBoxStyle" TargetType="TextBox" BasedOn="{StaticResource BaseQuerySuggestionBoxStyle}">
+        <Setter Property="Foreground" Value="{StaticResource ShellMuted}" />
+        <Setter Property="FontSize" Value="19" />
+        <Setter Property="Height" Value="40" />
+    </Style>
+    <Style x:Key="SeparatorStyle" TargetType="Rectangle" BasedOn="{StaticResource BaseSeparatorStyle}">
+        <Setter Property="Fill" Value="{StaticResource ShellBorder}" />
+        <Setter Property="Height" Value="1" />
+        <Setter Property="Margin" Value="12 0 12 8" />
+    </Style>
+    <Style x:Key="PendingLineStyle" TargetType="Line" BasedOn="{StaticResource BasePendingLineStyle}">
+        <Setter Property="Stroke" Value="{StaticResource ShellAccent}" />
+    </Style>
+    <Style x:Key="SearchIconStyle" TargetType="Path" BasedOn="{StaticResource BaseSearchIconStyle}">
+        <Setter Property="Fill" Value="{StaticResource ShellAccent}" />
+        <Setter Property="Width" Value="22" />
+        <Setter Property="Height" Value="22" />
+    </Style>
+    <Style x:Key="ItemTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource BaseItemTitleStyle}">
+        <Setter Property="Foreground" Value="{StaticResource ShellText}" />
+    </Style>
+    <Style x:Key="ItemSubTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource BaseItemSubTitleStyle}">
+        <Setter Property="Foreground" Value="{StaticResource ShellMuted}" />
+    </Style>
+    <Style x:Key="ItemTitleSelectedStyle" TargetType="TextBlock" BasedOn="{StaticResource BaseItemTitleSelectedStyle}">
+        <Setter Property="Foreground" Value="{StaticResource ShellText}" />
+    </Style>
+    <Style x:Key="ItemSubTitleSelectedStyle" TargetType="TextBlock" BasedOn="{StaticResource BaseItemSubTitleSelectedStyle}">
+        <Setter Property="Foreground" Value="{StaticResource ShellAccent}" />
+    </Style>
+    <Style x:Key="ItemGlyph" TargetType="TextBlock" BasedOn="{StaticResource BaseGlyphStyle}">
+        <Setter Property="Foreground" Value="{StaticResource ShellMuted}" />
+    </Style>
+    <Style x:Key="ItemGlyphSelectedStyle" TargetType="TextBlock" BasedOn="{StaticResource BaseGlyphSelectedStyle}">
+        <Setter Property="Foreground" Value="{StaticResource ShellAccent}" />
+    </Style>
+    <Style x:Key="ItemHotkeyStyle" TargetType="TextBlock" BasedOn="{StaticResource BaseItemHotkeyStyle}">
+        <Setter Property="Foreground" Value="{StaticResource ShellMuted}" />
+    </Style>
+    <Style x:Key="ItemHotkeySelectedStyle" TargetType="TextBlock" BasedOn="{StaticResource BaseItemHotkeySelectedStyle}">
+        <Setter Property="Foreground" Value="{StaticResource ShellAccent}" />
+    </Style>
+    <Style x:Key="PreviewWindowBorderStyle" TargetType="Border" BasedOn="{StaticResource WindowBorderStyle}" />
+    <Style x:Key="PreviewItemTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource BasePreviewItemTitleStyle}">
+        <Setter Property="Foreground" Value="{StaticResource ShellText}" />
+    </Style>
+    <Style x:Key="PreviewItemSubTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource BasePreviewItemSubTitleStyle}">
+        <Setter Property="Foreground" Value="{StaticResource ShellMuted}" />
+    </Style>
+    <Style x:Key="ThumbStyle" TargetType="Thumb" BasedOn="{StaticResource BaseThumbStyle}" />
+    <Style x:Key="ScrollBarStyle" TargetType="ScrollBar" BasedOn="{StaticResource BaseScrollBarStyle}" />
+</ResourceDictionary>

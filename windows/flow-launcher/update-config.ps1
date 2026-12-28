@@ -20,11 +20,48 @@ $portablePaths = @((Join-Path $installRoot 'UserData')) + @(
 if (@($portablePaths | Where-Object { Test-Path -LiteralPath $_ }).Count -gt 0) {
   throw 'Portable Flow Launcher data detected; roaming settings were not changed.'
 }
-$existing = if (Test-Path -LiteralPath $settingsPath) {
-  Get-Content -LiteralPath $settingsPath -Raw
-} else { '{}' }
-$merged = Merge-FlowLauncherSettings -ExistingJson $existing `
-  -ManagedJson (Get-Content (Join-Path $PSScriptRoot 'settings.json') -Raw)
+function Write-FlowFile {
+  param([string]$Path, [string]$Content)
+  $backupPath = $null
+  $directory = Split-Path -Parent $Path
+  New-Item -ItemType Directory -Path $directory -Force | Out-Null
+  $temporaryPath = Join-Path $directory ([guid]::NewGuid().ToString() + '.tmp')
+  try {
+    [IO.File]::WriteAllText($temporaryPath, $Content, [Text.UTF8Encoding]::new($false))
+    if (Test-Path -LiteralPath $Path) {
+      $backupPath = $Path + '.' + [guid]::NewGuid().ToString() + '.bak'
+      [IO.File]::Replace($temporaryPath, $Path, $backupPath)
+    } else {
+      [IO.File]::Move($temporaryPath, $Path)
+    }
+  } finally {
+    if (Test-Path -LiteralPath $temporaryPath) {
+      Remove-Item -LiteralPath $temporaryPath -Force
+    }
+  }
+  return $backupPath
+}
+
+function Get-FlowSettings {
+  $existing = if (Test-Path -LiteralPath $settingsPath) {
+    Get-Content -LiteralPath $settingsPath -Raw -Encoding UTF8
+  } else { '{}' }
+  Merge-FlowLauncherSettings -ExistingJson $existing -ManagedJson $managedJson
+}
+
+$managedJson = Get-Content (Join-Path $PSScriptRoot 'settings.json') -Raw
+$merged = Get-FlowSettings
+$themePath = Join-Path $env:APPDATA 'FlowLauncher/Themes/Zetshell.xaml'
+$themeChanged = $false
+$themeSetting = ($managedJson | ConvertFrom-Json).PSObject.Properties['Theme']
+if ($null -ne $themeSetting -and $themeSetting.Value -ceq 'Zetshell') {
+  $theme = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Zetshell.xaml'))
+  if (([xml]$theme).DocumentElement.LocalName -ne 'ResourceDictionary') {
+    throw 'Invalid Flow Launcher theme.'
+  }
+  $themeChanged = -not (Test-Path -LiteralPath $themePath -PathType Leaf) -or
+    [IO.File]::ReadAllText($themePath) -cne $theme
+}
 $sessionId = (Get-Process -Id $PID).SessionId
 $processes = @(
   Get-Process -Name 'Flow.Launcher' -ErrorAction SilentlyContinue |
@@ -34,39 +71,28 @@ $processes = @(
     }
 )
 $backupPath = $null
-if ($merged.Changed) {
+$themeBackupPath = $null
+$changed = $merged.Changed -or $themeChanged
+if ($changed) {
   foreach ($process in $processes) {
     Stop-FlowLauncherProcess -Process $process
   }
   # Re-read after normal exit so the final application save is preserved.
-  $existing = if (Test-Path -LiteralPath $settingsPath) {
-    Get-Content -LiteralPath $settingsPath -Raw
-  } else { '{}' }
-  $merged = Merge-FlowLauncherSettings -ExistingJson $existing `
-    -ManagedJson (Get-Content (Join-Path $PSScriptRoot 'settings.json') -Raw)
-  $directory = Split-Path -Parent $settingsPath
-  New-Item -ItemType Directory -Path $directory -Force | Out-Null
-  $temporaryPath = Join-Path $directory ([guid]::NewGuid().ToString() + '.tmp')
-  try {
-    [IO.File]::WriteAllText($temporaryPath, $merged.Json, [Text.UTF8Encoding]::new($false))
-    if (Test-Path -LiteralPath $settingsPath) {
-      $backupPath = $settingsPath + '.' + [guid]::NewGuid().ToString() + '.bak'
-      [IO.File]::Replace($temporaryPath, $settingsPath, $backupPath)
-    } else {
-      [IO.File]::Move($temporaryPath, $settingsPath)
-    }
-  } finally {
-    if (Test-Path -LiteralPath $temporaryPath) {
-      Remove-Item -LiteralPath $temporaryPath -Force
-    }
+  $merged = Get-FlowSettings
+  if ($themeChanged) {
+    $themeBackupPath = Write-FlowFile -Path $themePath -Content $theme
+  }
+  if ($merged.Changed) {
+    $backupPath = Write-FlowFile -Path $settingsPath -Content $merged.Json
   }
 }
-if ($merged.Changed -or $processes.Count -eq 0 -or
+if ($changed -or $processes.Count -eq 0 -or
     @($processes | Where-Object { $_.HasExited }).Count -gt 0) {
   Start-Process -FilePath $executable | Out-Null
 }
 [PSCustomObject]@{
-  Changed = $merged.Changed
+  Changed = $changed
+  ThemeBackupPath = $themeBackupPath
   SettingsPath = $settingsPath
   BackupPath = $backupPath
 }

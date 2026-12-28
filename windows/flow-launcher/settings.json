@@ -1,7 +1,7 @@
 {
   "Hotkey": "Alt + Space",
   "Language": "system",
-  "Theme": "Win11Light",
+  "Theme": "Zetshell",
   "StartFlowLauncherOnSystemStartup": true,
   "UseLogonTaskForStartup": false,
   "HideOnStartup": true

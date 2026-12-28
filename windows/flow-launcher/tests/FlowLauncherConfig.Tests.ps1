@@ -7,13 +7,15 @@ Describe 'Flow Launcher deployment' {
   BeforeEach {
     $originalLocal = $env:LOCALAPPDATA
     $originalRoaming = $env:APPDATA
-    $env:LOCALAPPDATA = Join-Path $TestDrive 'Local'
-    $env:APPDATA = Join-Path $TestDrive 'Roaming'
+    $profileRoot = Join-Path $TestDrive ([guid]::NewGuid().ToString())
+    $env:LOCALAPPDATA = Join-Path $profileRoot 'Local'
+    $env:APPDATA = Join-Path $profileRoot 'Roaming'
     New-Item -ItemType Directory -Path "$env:LOCALAPPDATA/FlowLauncher" -Force | Out-Null
     New-Item -ItemType File -Path "$env:LOCALAPPDATA/FlowLauncher/Flow.Launcher.exe" -Force | Out-Null
     $settingsDirectory = "$env:APPDATA/FlowLauncher/Settings"
     New-Item -ItemType Directory -Path $settingsDirectory -Force | Out-Null
     $settingsPath = Join-Path $settingsDirectory 'Settings.json'
+    $themePath = Join-Path $env:APPDATA 'FlowLauncher/Themes/Zetshell.xaml'
     Mock Get-Process { [PSCustomObject]@{ SessionId = 1 } } -ParameterFilter { $Id }
     Mock Get-Process { @() } -ParameterFilter { $Name -eq 'Flow.Launcher' }
     Mock Start-Process {}
@@ -36,10 +38,36 @@ Describe 'Flow Launcher deployment' {
     @(Get-ChildItem $settingsDirectory -Filter '*.bak').Count | Should -Be 1
   }
 
+  It 'deploys the matching dark theme and repairs missing or modified assets independently' {
+    $first = & $updater
+    $config = Get-Content $settingsPath -Raw | ConvertFrom-Json
+    $config.Hotkey | Should -Be 'Alt + Space'
+    $config.Theme | Should -Be 'Zetshell'
+    $theme = [xml](Get-Content $themePath -Raw)
+    $theme.DocumentElement.LocalName | Should -Be 'ResourceDictionary'
+    $theme.OuterXml | Should -Match 'pack://application:,,,/Themes/Base.xaml'
+    foreach ($color in @('#090b10', '#85daff', '#f5f7fc')) {
+      $theme.OuterXml | Should -Match $color
+    }
+    $original = (Get-FileHash $themePath).Hash
+    Set-Content $themePath -Value '<old/>'
+    $repair = & $updater
+    $repair.Changed | Should -BeTrue
+    $repair.BackupPath | Should -BeNullOrEmpty
+    (Get-Content $repair.ThemeBackupPath -Raw).Trim() | Should -Be '<old/>'
+    (Get-FileHash $themePath).Hash | Should -Be $original
+    Remove-Item $themePath
+    (& $updater).Changed | Should -BeTrue
+    (Get-FileHash $themePath).Hash | Should -Be $original
+    (& $updater).Changed | Should -BeFalse
+    @(Get-ChildItem $settingsDirectory -Filter '*.bak').Count | Should -Be 0
+  }
+
   It 'keeps malformed settings untouched and does not start Flow' {
     Set-Content -LiteralPath $settingsPath -Value '{broken'
     { & $updater } | Should -Throw
     (Get-Content $settingsPath -Raw).Trim() | Should -Be '{broken'
+    Test-Path $themePath | Should -BeFalse
     Should -Invoke Start-Process -Times 0 -Exactly
   }
 
