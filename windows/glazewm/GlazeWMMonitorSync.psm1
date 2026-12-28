@@ -715,6 +715,15 @@ using System;
 using System.Runtime.InteropServices;
 
 public static class ZebarAppBarInterop {
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+  public static extern IntPtr FindWindow(IntPtr className, string title);
+
+  [DllImport("user32.dll")]
+  public static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+
+  [DllImport("user32.dll")]
+  public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+
   public const uint Register = 0;
   public const uint Unregister = 1;
   public const uint TopEdge = 1;
@@ -963,11 +972,51 @@ function Restore-ZebarPrimaryReservation {
 
 $script:NextZebarRecovery = [datetime]::MinValue
 
+function Find-ZebarBarHandle {
+  param([int]$ProcessId)
+
+  Initialize-ZebarAppBarInterop
+  $handle = [ZebarAppBarInterop]::FindWindow([IntPtr]::Zero, "Zebar - zetshell / bar")
+  [uint32]$owner = 0
+  if ($handle -ne [IntPtr]::Zero) {
+    [void][ZebarAppBarInterop]::GetWindowThreadProcessId($handle, [ref]$owner)
+    if ($owner -eq $ProcessId) { return $handle }
+  }
+  return [IntPtr]::Zero
+}
+
+function Get-ZebarDesktopBar {
+  param([object[]]$Processes)
+
+  foreach ($runtime in $Processes) {
+    if (-not $runtime.Responding) { continue }
+    if ($runtime.MainWindowTitle -eq "Zebar - zetshell / bar") { return $runtime }
+    if ($runtime.MainWindowTitle -notin @(
+      "Zebar - zetshell / agents", "Zebar - zetshell / system", "Zebar - zetshell / controls",
+      "Zebar - zetshell / notifications"
+    )) { continue }
+
+    # A topmost panel can replace the bar as Process.MainWindowHandle.
+    $handle = Find-ZebarBarHandle -ProcessId $runtime.Id
+    if ($handle -ne [IntPtr]::Zero) {
+      return [pscustomobject]@{
+        Id = $runtime.Id
+        MainWindowHandle = $handle
+        SecondaryWindow = $true
+      }
+    }
+  }
+}
+
 function Test-ZebarDesktopPack {
   $packPath = Join-Path $env:USERPROFILE ".glzr\zebar\zetshell\zpack.json"
   $pack = Get-Content -LiteralPath $packPath -Raw | ConvertFrom-Json
   return (
-    $pack.name -eq "zetshell" -and @($pack.widgets).Count -eq 1 -and
+    $pack.name -eq "zetshell" -and
+    (@($pack.widgets.name) -join ",") -in @(
+      "bar", "bar,agents", "bar,agents,system", "bar,agents,system,controls",
+      "bar,agents,system,controls,notifications"
+    ) -and
     $pack.widgets[0].name -eq "bar" -and
     $pack.widgets[0].presets.name -contains "primary-monitor"
   )
@@ -1021,13 +1070,8 @@ function Repair-GlazeZebarReservation {
   if ((Get-PrimaryReservedTop) -ge $ExpectedReservedTop) { return }
 
   $processes = @(Get-Process -Name "zebar" -ErrorAction SilentlyContinue)
-  $bar = $processes |
-    Where-Object {
-      $_.Responding -and
-      $_.MainWindowHandle -ne [IntPtr]::Zero -and
-      $_.MainWindowTitle -eq "Zebar - zetshell / bar"
-    } |
-    Select-Object -First 1
+  $bar = Get-ZebarDesktopBar -Processes $processes
+  if ($null -ne $bar -and $bar.MainWindowHandle -eq [IntPtr]::Zero) { return }
   if ($null -eq $bar -and $processes.Count -eq 1) {
     Restore-MissingZebarWidget -Runtime $processes[0] -ExpectedReservedTop $ExpectedReservedTop
     return
@@ -1078,18 +1122,20 @@ function Close-GlazeZebarWidget {
     [ValidateRange(1, 60)][int]$TimeoutSeconds
   )
 
-  if (-not $Bar.CloseMainWindow()) {
+  $accepted = if ($Bar.PSObject.Properties.Name -contains "SecondaryWindow") {
+    # Never send WM_CLOSE to the panel or to a recycled handle.
+    (Find-ZebarBarHandle -ProcessId $Bar.Id) -eq $Bar.MainWindowHandle -and
+      [ZebarAppBarInterop]::PostMessage($Bar.MainWindowHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+  } else {
+    $Bar.CloseMainWindow()
+  }
+  if (-not $accepted) {
     throw "The managed Zebar widget did not accept an orderly close request."
   }
   $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
   do {
-    $remainingBars = @(
-      Get-Process -Name "zebar" -ErrorAction SilentlyContinue |
-        Where-Object {
-          $_.Responding -and $_.MainWindowTitle -eq "Zebar - zetshell / bar"
-        }
-    )
-    if ($remainingBars.Count -eq 0) {
+    $remaining = Get-ZebarDesktopBar -Processes @(Get-Process -Name "zebar" -ErrorAction SilentlyContinue)
+    if ($null -eq $remaining) {
       # Allow Zebar's window-destroyed event to remove the old preset state.
       Start-Sleep -Milliseconds 250
       return
@@ -1117,13 +1163,9 @@ function Start-GlazeZebarPrimaryPreset {
   $reservationRefreshAttempted = $false
   do {
     Start-Sleep -Milliseconds 250
-    $bar = Get-Process -Name "zebar" -ErrorAction SilentlyContinue |
-      Where-Object {
-        $_.Responding -and $_.MainWindowTitle -eq "Zebar - zetshell / bar"
-      } |
-      Select-Object -First 1
     $listener = Get-ZebarListener
     $zebarProcesses = @(Get-Process -Name "zebar" -ErrorAction SilentlyContinue)
+    $bar = Get-ZebarDesktopBar -Processes $zebarProcesses
     $listenerOwnerHealthy = (
       $null -ne $listener -and
       [int]$listener.OwningProcess -in @($zebarProcesses.Id)
@@ -1190,11 +1232,7 @@ function Ensure-GlazeZebar {
   Assert-ZebarAssetServerHealthy `
     -Listener $listener `
     -Processes $zebarProcesses
-  $existingBar = $zebarProcesses |
-    Where-Object {
-      $_.Responding -and $_.MainWindowTitle -eq "Zebar - zetshell / bar"
-    } |
-    Select-Object -First 1
+  $existingBar = Get-ZebarDesktopBar -Processes $zebarProcesses
   if ($null -ne $existingBar) {
     $reservedTop = Get-PrimaryReservedTop
     if ($null -eq $listener) {
@@ -1278,6 +1316,7 @@ function Invoke-GlazeMonitorProfileRefresh {
 }
 
 Export-ModuleMember -Function @(
+  "Get-ZebarDesktopBar",
   "Get-GlazeWorkspaceMonitorMovePlan",
   "Get-GlazeWorkspaceBindingPlan",
   "Set-GlazeWorkspaceBindingsForProfile",

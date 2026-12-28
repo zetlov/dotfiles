@@ -726,6 +726,58 @@ if ($Arguments -join " " -eq "command wm-reload-config") {
     Should -Invoke Start-Process -ModuleName GlazeWMMonitorSync -Times 0
   }
 
+  It "finds the reserved bar when Windows reports the panel as the main window" {
+    InModuleScope GlazeWMMonitorSync {
+      $runtime = [pscustomobject]@{
+        Id = 432
+        Responding = $true
+        MainWindowTitle = "Zebar - zetshell / agents"
+        MainWindowHandle = [IntPtr]777
+      }
+      Mock Find-ZebarBarHandle { [IntPtr]888 } -ParameterFilter { $ProcessId -eq 432 }
+      $bar = Get-ZebarDesktopBar -Processes @($runtime)
+      $bar.MainWindowHandle | Should -Be ([IntPtr]888)
+      $bar.Id | Should -Be 432
+      $runtime.MainWindowHandle | Should -Be ([IntPtr]777)
+    }
+  }
+
+  It "recognizes the desktop notification center alongside other panels" {
+    InModuleScope GlazeWMMonitorSync {
+      Mock Get-Content {
+        '{"name":"zetshell","widgets":[{"name":"bar","presets":[{"name":"primary-monitor"}]},{"name":"agents"},{"name":"system"},{"name":"controls"},{"name":"notifications"}]}'
+      } -ParameterFilter { $LiteralPath -like "*\zetshell\zpack.json" }
+      Test-ZebarDesktopPack | Should -BeTrue
+    }
+  }
+
+  It "recognizes the desktop control center alongside other panels" {
+    InModuleScope GlazeWMMonitorSync {
+      Mock Get-Content {
+        '{"name":"zetshell","widgets":[{"name":"bar","presets":[{"name":"primary-monitor"}]},{"name":"agents"},{"name":"system"},{"name":"controls"}]}'
+      } -ParameterFilter { $LiteralPath -like "*\zetshell\zpack.json" }
+      Test-ZebarDesktopPack | Should -BeTrue
+    }
+  }
+
+  It "recognizes a desktop pack with both undocked panels" {
+    InModuleScope GlazeWMMonitorSync {
+      Mock Get-Content {
+        '{"name":"zetshell","widgets":[{"name":"bar","presets":[{"name":"primary-monitor"}]},{"name":"agents"},{"name":"system"}]}'
+      } -ParameterFilter { $LiteralPath -like "*\zetshell\zpack.json" }
+      Test-ZebarDesktopPack | Should -BeTrue
+    }
+  }
+
+  It "recognizes the desktop bar with its optional agent panel" {
+    InModuleScope GlazeWMMonitorSync {
+      Mock Get-Content {
+        '{"name":"zetshell","widgets":[{"name":"bar","presets":[{"name":"primary-monitor"}]},{"name":"agents"}]}'
+      } -ParameterFilter { $LiteralPath -like "*\zetshell\zpack.json" }
+      Test-ZebarDesktopPack | Should -BeTrue
+    }
+  }
+
   It "restores a missing desktop widget once on the existing asset server" {
     InModuleScope GlazeWMMonitorSync {
       $script:NextZebarRecovery = [datetime]::MinValue
