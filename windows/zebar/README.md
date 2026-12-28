@@ -6,7 +6,7 @@ This widget pack adapts the Arch Zetshell Quickshell bar for Windows and
 GlazeWM. It uses Zebar's official providers and a bundled SolidJS application,
 so the running bar does not load JavaScript from a CDN.
 
-Both profiles share the bar and its four on-demand panels. The bar includes:
+Both profiles share the bar and its five on-demand panels. The bar includes:
 
 - GlazeWM workspaces with click-to-focus actions and the active app name
 - a centered panel with date and `HH:mm:ss` clock
@@ -23,7 +23,7 @@ Both profiles share the bar and its four on-demand panels. The bar includes:
 Hover or focus a workspace to preview its apps in the center panel. Network
 and volume show transfer rates and the active output device. Right-click
 volume to open Windows sound settings. Volume and mute changes briefly show
-a meter. Click the clock to see the current week and move away to dismiss it.
+a meter. Click the clock to open Today. Right-click to see the current week and move away to dismiss it.
 Hover a system metric for up to a minute of two-second samples.
 The weather provider estimates location from the public IP using
 external services. Its temperature and conditions appear on wide displays
@@ -42,6 +42,38 @@ When Windows uses separate input methods per app, the reader uses the focused
 window's layout description or language when a profile name is unavailable.
 
 Arch-specific package updates are omitted.
+
+## Today
+
+Click the clock to browse the previous, current and next month. Dots mark
+days with events. Click the month heading to return to today. The calendar
+follows the selected date. The Todoist list always shows today and overdue.
+Click a task title to open the desktop app, or the circle and Complete to
+close the task in Todoist. The panel supports pinning and manual refresh.
+
+Run this in an interactive WSL terminal on each machine, using the same
+account as the agent bridge (archlinux on desktop, alarm on Surface).
+
+```sh
+cd ~/dotfiles/windows/zebar
+mise run today:setup
+```
+
+Enter the [Google Calendar secret iCal address](https://support.google.com/calendar/answer/37648)
+for one calendar and a personal [Todoist API token](https://app.todoist.com/app/settings/integrations/developer).
+Input is hidden. Enter keeps a value, and a single hyphen removes it.
+Either service can be used alone. A missing secret address can indicate
+a managed account restriction. Do not make the calendar public.
+
+Credentials are stored as plaintext in WSL at
+`~/.config/zetshell/today/accounts.json` (mode 0600). Never share this file
+or place it in dotfiles. The setup task installs iCal dependencies under
+`~/.local/share/zetshell/today/packages`. The bridge returns only display
+fields and task IDs. The bar reads both sources every five minutes.
+Google feed updates may lag. The adapter assumes Japan time for floating
+dates. Wide bars show the next timed event today and the task count.
+No calendar changes are made. Removing a credential locally does not
+revoke it at the provider.
 
 ## Notifications
 
@@ -177,8 +209,8 @@ the actual `Zetshell Bar` content, not only a window title or reserved work area
 For Surface, pass `-DeviceProfile surface` and the validated internal-panel
 GDI name (for example, `-InternalMonitorName '\\.\DISPLAY1'`). The installer
 selects `surface-bar` with its `internal-monitor` preset. Desktop uses
-`bar` with `primary-monitor`. Both packs include `agents`, `system`, `controls`
-and `notifications`. Each deployed entry page has a content hash in its
+`bar` with `primary-monitor`. Both packs include `agents`, `system`, `controls`,
+`notifications` and `today`. Each deployed entry page has a content hash in its
 filename so WebView loads updated assets after a restart.
 
 The Surface GlazeWM configuration also starts this preset at login, so the

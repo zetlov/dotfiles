@@ -1,4 +1,5 @@
 import './index.css';
+import { createToday } from './today-bar';
 import { invoke } from '@tauri-apps/api/core';
 import { createAgentBar } from './agent-bar';
 import { createPeek, PeekPanel, trackUsage, Usage } from './peek';
@@ -131,6 +132,7 @@ function App(props: { profile: Profile }) {
   if (!surface) onMount(() => void refreshMonitorStatus());
 
   const peek = createPeek(() => output.audio?.defaultPlaybackDevice);
+  const today = createToday(props.profile);
   const agents = createAgentBar(() => output.glazewm, props.profile);
   const cpuHistory = trackUsage(() => output.cpu?.usage);
   const gpuHistory = trackUsage(() => gpuMetrics()?.usage);
@@ -262,13 +264,20 @@ function App(props: { profile: Profile }) {
       >
         <button
           class="calendar-trigger"
-          aria-label="Show this week"
-          onClick={() => peek.show(peek.active() === 'week' ? undefined : 'week')}
+          aria-label="Today" aria-haspopup="dialog" title={today.hint()}
+          onClick={event => { peek.closeWeek(); void today.toggle(event.currentTarget); }}
+          onContextMenu={event => {
+            event.preventDefault();
+            peek.show(peek.active() === 'week' ? undefined : 'week');
+          }}
           onBlur={peek.closeWeek}
         >
           <span class="clock-time">{output.clock?.formatted ?? '--:--:--'}</span>
           <span class="clock-divider" aria-hidden="true" />
           <span class="clock-date">{output.date?.formatted ?? '----/--/--'}</span>
+          <Show when={today.label()}>
+            <span class="agenda-summary ellipsis">{today.label()}</span>
+          </Show>
         </button>
         <Show when={output.media?.currentSession}>
           {session => (

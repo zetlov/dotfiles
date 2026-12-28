@@ -7,7 +7,7 @@ Describe "Zebar widget deployment" {
     foreach ($file in @("install.ps1", "zpack.json", "ZebarSettings.ps1")) {
       Copy-Item -LiteralPath (Join-Path $root $file) -Destination $fixture
     }
-    foreach ($page in @("index", "surface", "agents", "system", "controls", "notifications")) {
+    foreach ($page in @("index", "surface", "agents", "system", "controls", "notifications", "today")) {
       Set-Content -LiteralPath (Join-Path $dist "$page.html") -Value "<head></head>$page" -Encoding Ascii
     }
     Set-Content -LiteralPath (Join-Path $fixture "ZebarProcessHelpers.ps1") -Value 'function Get-ZetshellGpuMonitorProcess {}'
@@ -30,7 +30,7 @@ Describe "Zebar widget deployment" {
         if (-not (& $installer @options).Changed) { throw "Profile was not installed." }
         $bar = if ($profile -eq "surface") { "surface-bar" } else { "bar" }
         $pack = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
-        if (($pack.widgets.name -join ",") -ne "$bar,agents,system,controls,notifications") {
+        if (($pack.widgets.name -join ",") -ne "$bar,agents,system,controls,notifications,today") {
           throw "Missing $profile widgets."
         }
         foreach ($widget in $pack.widgets) {

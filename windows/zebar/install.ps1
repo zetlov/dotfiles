@@ -88,7 +88,7 @@ try {
 } catch {
   throw "Cannot parse Zebar widget pack: $sourcePack"
 }
-$panelNames = @("agents", "system", "controls", "notifications")
+$panelNames = @("agents", "system", "controls", "notifications", "today")
 $expectedWidgets = @("bar", "surface-bar") + $panelNames
 if ($pack.name -ne "zetshell" -or (Compare-Object $expectedWidgets @($pack.widgets.name))) {
   throw "Unexpected Zebar widget pack identity."

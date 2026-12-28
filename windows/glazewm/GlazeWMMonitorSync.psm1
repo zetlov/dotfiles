@@ -1022,7 +1022,7 @@ function Get-ZebarManagedBar {
     if ($runtime.MainWindowTitle -eq "Zebar - zetshell / $WidgetName") { return $runtime }
     if ($runtime.MainWindowTitle -notin @(
       "Zebar - zetshell / agents", "Zebar - zetshell / system", "Zebar - zetshell / controls",
-      "Zebar - zetshell / notifications"
+      "Zebar - zetshell / notifications", "Zebar - zetshell / today"
     )) { continue }
 
     # A topmost panel can replace the bar as Process.MainWindowHandle.
@@ -1044,7 +1044,7 @@ function Test-ZebarDesktopPack {
     $pack.name -eq "zetshell" -and
     (@($pack.widgets.name) -join ",") -in @(
       "bar", "bar,agents", "bar,agents,system", "bar,agents,system,controls",
-      "bar,agents,system,controls,notifications"
+      "bar,agents,system,controls,notifications", "bar,agents,system,controls,notifications,today"
     ) -and
     $pack.widgets[0].name -eq "bar" -and
     $pack.widgets[0].presets.name -contains "primary-monitor"

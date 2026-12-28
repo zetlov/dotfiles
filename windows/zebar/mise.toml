@@ -12,3 +12,11 @@ run = "npm run build"
 
 [tasks.check]
 depends = ["test", "typecheck", "build"]
+
+[tasks."today:setup"]
+description = "Connect the Today panel to Google Calendar and Todoist in this WSL account"
+tools.uv = "0.14.0"
+run = '''
+uv pip install --python /usr/bin/python3 --target "$HOME/.local/share/zetshell/today/packages" recurring-ical-events==3.10.3 icalendar==7.3.3
+/usr/bin/python3 -I today.py setup
+'''

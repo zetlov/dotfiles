@@ -30,7 +30,14 @@ export const notificationEvents = {
   dismiss: 'zetshell:dismiss-notifications',
 };
 
-type PanelName = 'agents' | 'system' | 'controls' | 'notifications';
+export const todayEvents = {
+  request: 'zetshell:request-today',
+  state: 'zetshell:today',
+  dismiss: 'zetshell:dismiss-today',
+  refresh: 'zetshell:refresh-today',
+};
+
+type PanelName = 'agents' | 'system' | 'controls' | 'notifications' | 'today';
 
 export async function findWidget(name: PanelName | 'bar' | 'surface-bar') {
   const title = `Zebar - ${currentWidget().packId} / ${name}`;
@@ -79,9 +86,9 @@ export function createPanelLink(
 }
 
 export function createInfoLink(
-  name: 'system' | 'controls' | 'notifications', snapshot: () => Telemetry | string, failed: () => void,
+  name: 'system' | 'controls' | 'notifications' | 'today', snapshot: () => Telemetry | string, failed: () => void,
 ) {
-  const channel = { system: systemEvents, controls: controlsEvents, notifications: notificationEvents }[name];
+  const channel = { system: systemEvents, controls: controlsEvents, notifications: notificationEvents, today: todayEvents }[name];
   onMount(() => {
     const bar = currentWidget().tauriWindow;
     const listener = bar.listen<string>(channel.request, async ({ payload }) => {
@@ -104,7 +111,7 @@ function makeToggle(
   name: PanelName, count: () => number, failed: () => void, reset?: () => void,
 ) {
   let opening = false;
-  const dismiss = { agents: events, system: systemEvents, controls: controlsEvents, notifications: notificationEvents }[name].dismiss;
+  const dismiss = { agents: events, system: systemEvents, controls: controlsEvents, notifications: notificationEvents, today: todayEvents }[name].dismiss;
   return async (button: HTMLElement) => {
     if (opening) return;
     opening = true;

@@ -132,7 +132,7 @@ Describe "Zetshell Zebar configuration" {
     $widget.htmlPath | Assert-Equal "./dist/surface.html"
     $widget.name | Assert-Equal "surface-bar"
     $commands = @($widget.privileges.shellCommands)
-    $commands.Count | Assert-Equal 3
+    $commands.Count | Assert-Equal 4
     $gpu = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command & "$env:USERPROFILE\.glzr\zebar\zetshell\dist\Watch-GpuUsage.ps1"'
     $gpu | Assert-Match $commands[1].argsRegex
     "$gpu; exit" | Assert-Match -Not $commands[1].argsRegex
@@ -142,6 +142,25 @@ Describe "Zetshell Zebar configuration" {
     $preset.name | Assert-Equal "internal-monitor"
     $preset.monitorSelection.type | Assert-Equal "name"
     $preset.monitorSelection.match | Assert-Equal "__INTERNAL_MONITOR_NAME__"
+  }
+
+  It "limits Today to fixed reads and single task actions" {
+    $pack = Get-Content -LiteralPath $packPath -Raw | ConvertFrom-Json
+    $panel = $pack.widgets | Where-Object name -eq "today"
+    $commands = @($panel.privileges.shellCommands)
+    $commands.Count | Assert-Equal 2
+    $open = '-NoProfile -NonInteractive -Command Start-Process "todoist://task?id=abc"'
+    $open | Assert-Match $commands[1].argsRegex
+    "$open; exit" | Assert-Match -Not $commands[1].argsRegex
+    foreach ($i in 0, 1) {
+      $distro = @("archlinux", "alarm")[$i]
+      $read = "-d $distro --cd ~ --exec /usr/bin/python3 -I dotfiles/windows/zebar/today.py"
+      $rule = $pack.widgets[$i].privileges.shellCommands[-1].argsRegex
+      $read | Assert-Match $rule
+      "$read close abc" | Assert-Match -Not $rule
+      "$read close abc" | Assert-Match $commands[0].argsRegex
+      "$read close abc; exit" | Assert-Match -Not $commands[0].argsRegex
+    }
   }
 
   It "shares providers and panels while keeping the Surface battery" {
@@ -196,7 +215,7 @@ Describe "Zetshell Zebar configuration" {
     $widget = @($pack.widgets)[0]
     $commands = @($widget.privileges.shellCommands)
 
-    $commands.Count | Assert-Equal 5
+    $commands.Count | Assert-Equal 6
     $commands[4].program | Assert-Equal "C:\Windows\System32\wsl.exe"
     $bridge = "-d archlinux --cd ~ --exec /usr/bin/python3 -I dotfiles/windows/zebar/agents.py"
     $bridge | Assert-Match $commands[4].argsRegex

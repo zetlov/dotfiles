@@ -777,10 +777,10 @@ if ($Arguments -join " " -eq "command wm-reload-config") {
     }
   }
 
-  It "recognizes the desktop notification center alongside other panels" {
+  It "recognizes Today alongside other panels" {
     InModuleScope GlazeWMMonitorSync {
       Mock Get-Content {
-        '{"name":"zetshell","widgets":[{"name":"bar","presets":[{"name":"primary-monitor"}]},{"name":"agents"},{"name":"system"},{"name":"controls"},{"name":"notifications"}]}'
+        '{"name":"zetshell","widgets":[{"name":"bar","presets":[{"name":"primary-monitor"}]},{"name":"agents"},{"name":"system"},{"name":"controls"},{"name":"notifications"},{"name":"today"}]}'
       } -ParameterFilter { $LiteralPath -like "*\zetshell\zpack.json" }
       Test-ZebarDesktopPack | Should -BeTrue
     }

@@ -379,7 +379,7 @@ button.volume-card:hover,
 }
 
 @media (min-width: 1400px) {
-  .desktop > :is(.left-cluster, .right-cluster) {
+  .bar-shell > :is(.left-cluster, .right-cluster) {
     max-width: calc(50% - 278px);
   }
 }
@@ -508,5 +508,22 @@ button.stat-card:hover {
   .surface .volume-card { display: none; }
   .surface .cluster { padding-inline: 5px; }
   .surface .media-card { display: none; }
-  .surface > :is(.left-cluster, .right-cluster) { max-width: calc(50% - 50px); }
+  .surface > :is(.left-cluster, .right-cluster) { max-width: calc(50% - 72px); }
+}
+
+.agenda-summary {
+  max-width: 128px;
+  margin: 0 10px;
+  color: var(--accent);
+  font-size: 11px;
+}
+
+@media (max-width: 1799px) {
+  .agenda-summary { display: none; }
+}
+
+@media (min-width: 1800px) {
+  .clock-card:has(.media-card):has(.agenda-summary) :is(.clock-date, .clock-divider) {
+    display: none;
+  }
 }
